@@ -29,10 +29,7 @@ services:
       - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: REDIS_URL
-        fromService:
-          name: jandi-moviehub-redis
-          type: keyvalue
-          property: connectionString
+        sync: false
       - key: WEB_ORIGINS
         sync: false
       - key: PUBLIC_WEB_URL
