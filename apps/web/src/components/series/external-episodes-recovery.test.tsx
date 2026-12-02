@@ -103,3 +103,41 @@ describe('external episode lookup recovery', () => {
     },
   );
 });
+
+it('does not automatically play a different season when the requested season is missing', async () => {
+  vi.mocked(apiFetch)
+    .mockReset()
+    .mockImplementation(async (path) => {
+      if (path === '/external-series/search')
+        return { items: [{ id: 2510, title: 'Example - Season 1' }] };
+      if (path === '/external-series/2510')
+        return {
+          series: { id: 2510, title: 'Example - Season 1', episodes: [{ id: 123, number: 1 }] },
+        };
+      throw new Error(`Unexpected request ${path}`);
+    });
+  const onPlayerChange = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ExternalEpisodes
+        title="Example"
+        season={3}
+        episode={1}
+        onPlayerChange={onPlayerChange}
+        onStatusChange={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const select = await screen.findByLabelText('Source season or part');
+  expect((select as HTMLSelectElement).value).toBe('');
+  expect(apiFetch).not.toHaveBeenCalledWith('/external-series/2510');
+  expect(onPlayerChange).not.toHaveBeenCalledWith(expect.objectContaining({ id: 123 }));
+  fireEvent.change(select, { target: { value: '2510' } });
+  await waitFor(() =>
+    expect(onPlayerChange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 123, seriesId: 2510 }),
+    ),
+  );
+});

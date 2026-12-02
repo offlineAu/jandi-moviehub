@@ -71,7 +71,12 @@ export function ExternalEpisodes({
   const suggested = matches.find((item) =>
     new RegExp(`\\b(?:season|part)\\s*${season}\\b`, 'i').test(item.title),
   );
-  const current = matches.find((item) => item.id === selectedId) ?? suggested ?? matches[0];
+  const unlabeledFirstSeason =
+    season === 1
+      ? matches.find((item) => !/\b(?:season|part)\s*\d+\b/i.test(item.title))
+      : undefined;
+  const current =
+    matches.find((item) => item.id === selectedId) ?? suggested ?? unlabeledFirstSeason;
   const detail = useQuery({
     queryKey: ['external-series', current?.id],
     queryFn: () =>
@@ -105,9 +110,11 @@ export function ExternalEpisodes({
         ? errorMessage(search.error ?? detail.error, 'Could not check the episode source.')
         : requireSourceSelection && selectedEpisode === null
           ? 'Season 1 uses a different cut. Choose a source part and episode above.'
-          : !current || !candidate
-            ? 'No matching episode source was found.'
-            : 'Loading the episode player…';
+          : !current && matches.length
+            ? 'Choose a source season or part to continue.'
+            : !current || !candidate
+              ? 'No matching episode source was found.'
+              : 'Loading the episode player…';
   React.useEffect(() => onStatusChange(status), [status, onStatusChange]);
   const note = (text: string) => (
     <p className="mt-6 flex items-center gap-2 rounded-2xl bg-glass-1 px-4 py-3 text-sm text-muted shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
@@ -126,7 +133,7 @@ export function ExternalEpisodes({
         onRetry={() => void search.refetch()}
       />
     );
-  if (!current) return note('No matching external series found.');
+  if (!matches.length) return note('No matching external series found.');
   return (
     <section
       className="mt-8 rounded-3xl bg-glass-1 p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] sm:p-6"
@@ -147,13 +154,14 @@ export function ExternalEpisodes({
           </label>
           <NativeSelect
             id="source-season"
-            value={current.id}
+            value={current?.id ?? ''}
             onChange={(event) => {
               setSelectedId(Number(event.target.value));
               setSelectedEpisode(requireSourceSelection ? null : 1);
               onPlayerChange(null);
             }}
           >
+            {!current && <option value="">Choose a source season or part</option>}
             {matches.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.title}
@@ -214,7 +222,7 @@ export function ExternalEpisodes({
         </div>
       ) : null}
 
-      {candidate ? (
+      {candidate && current ? (
         <p className="mt-4 text-sm text-foreground/80">
           Selected <span className="font-semibold text-white">{current.title}</span>, episode{' '}
           {candidate.number}.
