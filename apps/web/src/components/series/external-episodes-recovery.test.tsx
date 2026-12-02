@@ -141,3 +141,41 @@ it('does not automatically play a different season when the requested season is 
     ),
   );
 });
+
+it('prefers a reviewed anime source over a similarly named live-action season', async () => {
+  vi.mocked(apiFetch)
+    .mockReset()
+    .mockImplementation(async (path) => {
+      if (path === '/external-series/search')
+        return {
+          items: [
+            { id: 1266, title: 'One Piece' },
+            { id: 8888, title: 'One Piece Season 1' },
+          ],
+        };
+      if (path === '/external-series/1266')
+        return { series: { id: 1266, title: 'One Piece', episodes: [{ id: 36497, number: 1 }] } };
+      throw new Error(`Unexpected request ${path}`);
+    });
+  const onPlayerChange = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ExternalEpisodes
+        title="One Piece"
+        season={1}
+        episode={1}
+        preferredSourceId={1266}
+        onPlayerChange={onPlayerChange}
+        onStatusChange={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(onPlayerChange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 36497, seriesId: 1266 }),
+    ),
+  );
+  expect(apiFetch).not.toHaveBeenCalledWith('/external-series/8888');
+});

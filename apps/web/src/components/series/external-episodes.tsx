@@ -34,6 +34,7 @@ export function ExternalEpisodes({
   season,
   episode,
   requireSourceSelection = false,
+  preferredSourceId,
   onPlayerChange,
   onStatusChange,
 }: {
@@ -41,6 +42,7 @@ export function ExternalEpisodes({
   season: number;
   episode: number;
   requireSourceSelection?: boolean;
+  preferredSourceId?: number;
   onPlayerChange: (
     source: { id: number; title: string; seriesId: number; episode: number } | null,
   ) => void;
@@ -75,8 +77,12 @@ export function ExternalEpisodes({
     season === 1
       ? matches.find((item) => !/\b(?:season|part)\s*\d+\b/i.test(item.title))
       : undefined;
+  const preferred = matches.find((item) => item.id === preferredSourceId);
   const current =
-    matches.find((item) => item.id === selectedId) ?? suggested ?? unlabeledFirstSeason;
+    matches.find((item) => item.id === selectedId) ??
+    preferred ??
+    suggested ??
+    unlabeledFirstSeason;
   const detail = useQuery({
     queryKey: ['external-series', current?.id],
     queryFn: () =>

@@ -28,6 +28,7 @@ export interface NavItem {
 export const primaryNav: NavItem[] = [
   { href: '/browse', label: 'Browse', icon: Compass, match: '/browse' },
   { href: '/series', label: 'Series', icon: Tv, match: '/series' },
+  { href: '/anime', label: 'Anime', icon: Tv, match: '/anime' },
   { href: '/rooms', label: 'Rooms', icon: Clapperboard, match: '/rooms' },
   { href: '/library', label: 'Library', icon: Library, match: '/library' },
 ];
@@ -47,6 +48,7 @@ export const sidebarSections: Array<{ label: string; items: NavItem[] }> = [
       { href: '/', label: 'Home', icon: House, match: '/' },
       { href: '/browse', label: 'Browse', icon: Compass, match: '/browse' },
       { href: '/series', label: 'Series', icon: Tv, match: '/series' },
+      { href: '/anime', label: 'Anime', icon: Tv, match: '/anime' },
       { href: '/rooms', label: 'Rooms', icon: Clapperboard, match: '/rooms' },
     ],
   },

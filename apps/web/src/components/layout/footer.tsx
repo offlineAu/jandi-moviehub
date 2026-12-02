@@ -40,6 +40,7 @@ const columns = [
     links: [
       { href: '/browse', label: 'Browse movies' },
       { href: '/series', label: 'Series' },
+      { href: '/anime', label: 'Anime' },
       { href: '/search', label: 'Search' },
     ],
   },
