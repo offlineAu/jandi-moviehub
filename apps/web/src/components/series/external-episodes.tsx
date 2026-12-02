@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Info, ShieldAlert } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ErrorState } from '@/components/ui/error-state';
 import { apiFetch, errorMessage } from '@/lib/api';
@@ -41,7 +41,9 @@ export function ExternalEpisodes({
   season: number;
   episode: number;
   requireSourceSelection?: boolean;
-  onPlayerChange: (source: { id: number; title: string } | null) => void;
+  onPlayerChange: (
+    source: { id: number; title: string; seriesId: number; episode: number } | null,
+  ) => void;
   onStatusChange: (status: string) => void;
 }) {
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
@@ -82,11 +84,20 @@ export function ExternalEpisodes({
   const candidateId = candidate?.id;
   const candidateTitle =
     candidate && current ? `${current.title} episode ${candidate.number}` : null;
+  const candidateSeriesId = current?.id;
+  const candidateNumber = candidate?.number;
   React.useEffect(() => {
     onPlayerChange(
-      candidateId && candidateTitle ? { id: candidateId, title: candidateTitle } : null,
+      candidateId && candidateTitle && candidateSeriesId && candidateNumber
+        ? {
+            id: candidateId,
+            title: candidateTitle,
+            seriesId: candidateSeriesId,
+            episode: candidateNumber,
+          }
+        : null,
     );
-  }, [candidateId, candidateTitle, onPlayerChange]);
+  }, [candidateId, candidateTitle, candidateSeriesId, candidateNumber, onPlayerChange]);
   const status =
     search.isLoading || (current && detail.isLoading)
       ? 'Finding an episode source…'
@@ -205,15 +216,10 @@ export function ExternalEpisodes({
 
       {candidate ? (
         <p className="mt-4 text-sm text-foreground/80">
-          Playing <span className="font-semibold text-white">{current.title}</span>, episode{' '}
+          Selected <span className="font-semibold text-white">{current.title}</span>, episode{' '}
           {candidate.number}.
         </p>
       ) : null}
-      <p className="mt-4 flex gap-2 text-xs leading-relaxed text-muted">
-        <ShieldAlert className="mt-px size-4 shrink-0" aria-hidden="true" />
-        The player is third-party and may show ads or track visits. A browser with content blocking
-        (such as Brave with Shields on) reduces both; blocking may affect playback.
-      </p>
     </section>
   );
 }

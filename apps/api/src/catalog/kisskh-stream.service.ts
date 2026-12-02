@@ -108,7 +108,7 @@ export class KisskhStreamService {
     return this.warming;
   }
 
-  async resolve(episode: KisskhEpisode) {
+  async resolve(episode: Pick<KisskhEpisode, 'seriesId' | 'episode' | 'episodeId'>) {
     const key = `${episode.seriesId}:${episode.episode}:${episode.episodeId}`;
     return this.resolveId('series', `kisskh:${episode.seriesId}:1:${episode.episode}`, key);
   }

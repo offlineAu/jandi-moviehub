@@ -1,65 +1,67 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { apiFetch } from '@/lib/api';
 import type * as ApiModule from '@/lib/api';
 import { TvPlayback } from './tv-playback';
-
 vi.mock('@/components/player', () => ({ VideoPlayer: () => null }));
-vi.mock('@/lib/queries/auth', () => ({ useMe: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof ApiModule>()),
   apiFetch: vi.fn(),
 }));
-
-it('defaults to KissKH Part 3 for catalog Season 2 and lets the user choose MovieBox', async () => {
-  vi.mocked(apiFetch).mockImplementation(async (path) => {
-    if (path.endsWith('/availability')) return { playable: false };
-    if (path === '/external-series/search')
-      return {
-        items: [
-          { id: 2, title: 'Money Heist - Season 2' },
-          { id: 3, title: 'Money Heist - Season 3' },
-        ],
-      };
-    if (path === '/external-series/3')
-      return {
-        series: { id: 3, title: 'Money Heist - Season 3', episodes: [{ id: 301, number: 1 }] },
-      };
-    if (path === '/moviebox/playback')
-      return {
-        audioLanguage: 'es',
-        sources: [{ id: '480', resolution: 480, url: 'https://bcdnxw.hakunaymatata.com/test.mp4' }],
-        englishVtt: null,
-        subtitleStatus: 'UNAVAILABLE',
-      };
-    throw new Error(`Unexpected request: ${path}`);
-  });
-  render(
+it('shows unavailable instead of an iframe when an episode has no direct stream', async () => {
+  vi.mocked(apiFetch).mockResolvedValue({ playable: false });
+  const view = render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <TvPlayback
-        id="71446"
+        id="1399"
         season="2"
         episode="1"
-        title="We're Back"
-        seriesTitle="Money Heist"
+        title="Example"
+        seriesTitle="Series"
         still={null}
       />
     </QueryClientProvider>,
   );
-  const provider = screen.getByRole('combobox', { name: 'Playback provider' });
-  expect((provider as HTMLSelectElement).value).toBe('kisskh');
-  expect(
-    (await screen.findByTitle('Money Heist - Season 3 episode 1 third-party player')).getAttribute(
-      'src',
-    ),
-  ).toBe('https://kisskh.megaplay.su/kisskh/301');
-  fireEvent.change(provider, { target: { value: 'moviebox' } });
-  expect(await screen.findByLabelText('Original Spanish audio')).toBeTruthy();
-  // The API maps MovieBox coordinates; the UI must not translate them twice.
-  expect(apiFetch).toHaveBeenCalledWith('/moviebox/playback', {
-    query: { tvId: '71446', season: '2', episode: '1' },
+  expect(await screen.findByText('No direct stream is available for this episode.')).toBeTruthy();
+  expect(view.container.querySelector('iframe')).toBeNull();
+});
+
+it('resolves a matching series episode into the Jandi player', async () => {
+  vi.mocked(apiFetch).mockImplementation(async (path) => {
+    if (path.endsWith('/availability')) return { playable: false };
+    if (path === '/room-sources/capabilities') return { kisskhDirectSync: true };
+    if (path === '/external-series/search')
+      return { items: [{ id: 13801, title: 'Lioness - Season 1' }] };
+    if (path === '/external-series/13801')
+      return {
+        series: { id: 13801, title: 'Lioness - Season 1', episodes: [{ id: 225183, number: 1 }] },
+      };
+    if (path === '/room-sources/kisskh/source-episode')
+      return { sources: [{ assetId: 'lioness', url: 'https://media.example/video.m3u8' }] };
+    throw new Error(`Unexpected request ${path}`);
   });
+  const view = render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TvPlayback
+        id="113962"
+        season="1"
+        episode="1"
+        title="Episode"
+        seriesTitle="Lioness"
+        still={null}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/Selected/);
+  await vi.waitFor(() =>
+    expect(apiFetch).toHaveBeenCalledWith('/room-sources/kisskh/source-episode', {
+      query: { seriesId: 13801, episodeId: 225183, episode: 1 },
+    }),
+  );
+  expect(view.container.querySelector('iframe')).toBeNull();
 });

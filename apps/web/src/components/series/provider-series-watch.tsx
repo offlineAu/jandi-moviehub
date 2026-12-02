@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { roomTvTitle } from '@jandi/shared';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ChevronLeft, ChevronRight, RotateCw } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Artwork } from '@/components/movies/artwork';
 import { BackLink } from '@/components/ui/back-link';
 import { Button } from '@/components/ui/button';
@@ -81,11 +81,7 @@ function ProviderSeriesWatchContent({ season, episode, browseOnly = false }: Pro
   const params = useSearchParams();
   const router = useRouter();
   const initialProvider: SeriesProvider =
-    params.get('provider') === 'moviebox'
-      ? 'moviebox'
-      : params.get('provider') === 'kisskh-direct'
-        ? 'kisskh-direct'
-        : 'kisskh';
+    params.get('provider') === 'moviebox' ? 'moviebox' : 'kisskh-direct';
   const [provider, setProvider] = React.useState<SeriesProvider>(initialProvider);
   React.useEffect(() => setProvider(initialProvider), [initialProvider]);
   const nativeLink = params.get('numbering') === 'provider';
@@ -94,7 +90,6 @@ function ProviderSeriesWatchContent({ season, episode, browseOnly = false }: Pro
   const selectedEpisode = nativeLink ? Number(episode) : null;
   const [browsePart, setBrowsePart] = React.useState<number | null>(selectedPart);
   React.useEffect(() => setBrowsePart(selectedPart), [selectedPart, provider]);
-  const [attempt, setAttempt] = React.useState(0);
   const capabilities = useRoomSourceCapabilities();
   const sources = useProviderSeries(provider, 'Money Heist');
   const series = useTvSeries('71446');
@@ -137,15 +132,11 @@ function ProviderSeriesWatchContent({ season, episode, browseOnly = false }: Pro
           value={provider}
           onChange={(event) => {
             setProvider(event.target.value as SeriesProvider);
-            setAttempt(0);
             if (!browseOnly)
               router.replace(`/watch/tv/71446/season/1/episode/1?provider=${event.target.value}`);
           }}
         >
-          <option value="kisskh">KissKH</option>
-          {capabilities.data?.kisskhDirectSync ? (
-            <option value="kisskh-direct">KissKH · Jandi player</option>
-          ) : null}
+          <option value="kisskh-direct">KissKH · Jandi player</option>
           <option value="moviebox">MovieBox · Original Spanish</option>
         </NativeSelect>
       </div>
@@ -175,7 +166,10 @@ function ProviderSeriesWatchContent({ season, episode, browseOnly = false }: Pro
                   episode={String(selectedEpisode)}
                   numbering="provider"
                 />
-              ) : provider === 'kisskh-direct' && currentPart?.id && current.id ? (
+              ) : provider === 'kisskh-direct' &&
+                capabilities.data?.kisskhDirectSync &&
+                currentPart?.id &&
+                current.id ? (
                 <KisskhDirectSolo
                   season={selectedPart!}
                   episode={selectedEpisode!}
@@ -184,27 +178,12 @@ function ProviderSeriesWatchContent({ season, episode, browseOnly = false }: Pro
                   title={selectedLabel}
                 />
               ) : (
-                <>
-                  <div className="aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10">
-                    <iframe
-                      key={`${current.id}-${attempt}`}
-                      className="size-full"
-                      src={`https://kisskh.megaplay.su/kisskh/${current.id}`}
-                      title={`${selectedLabel} player`}
-                      allow="fullscreen; picture-in-picture"
-                      allowFullScreen
-                      referrerPolicy="strict-origin-when-cross-origin"
-                    />
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="mt-3"
-                    onClick={() => setAttempt((value) => value + 1)}
-                  >
-                    <RotateCw aria-hidden="true" /> Reload player
-                  </Button>
-                </>
+                <div
+                  role="status"
+                  className="grid aspect-video place-items-center rounded-2xl bg-black p-6 text-center text-muted"
+                >
+                  No direct stream is available for this episode.
+                </div>
               )
             ) : (
               <div className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-black p-6 text-center ring-1 ring-white/10">

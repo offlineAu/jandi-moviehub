@@ -89,3 +89,33 @@ describe('room external media resolution', () => {
     });
   });
 });
+
+it('validates a selected provider episode before resolving a direct stream', async () => {
+  const series = {
+    show: vi.fn(async () => ({ series: { episodes: [{ id: 225183, number: 1 }] } })),
+  };
+  const kisskh = {
+    resolve: vi.fn(async () => ({
+      url: 'https://media.example/test.m3u8',
+      format: 'HLS',
+      mimeType: 'application/vnd.apple.mpegurl',
+    })),
+    captions: vi.fn(async () => []),
+  };
+  const controller = new RoomSourcesController(
+    {} as never,
+    {} as never,
+    kisskh as never,
+    series as never,
+    {} as never,
+  );
+  const query = { seriesId: 13801, episodeId: 225183, episode: 1 };
+  expect(await controller.sourceEpisode(query)).toMatchObject({
+    sources: [{ assetId: 'kisskh-direct:source:13801:225183', format: 'HLS' }],
+  });
+  expect(kisskh.resolve).toHaveBeenCalledWith(query);
+  await expect(controller.sourceEpisode({ ...query, episodeId: 999 })).rejects.toMatchObject({
+    code: 'KISSKH_INVALID_EPISODE',
+  });
+  expect(kisskh.resolve).toHaveBeenCalledTimes(1);
+});

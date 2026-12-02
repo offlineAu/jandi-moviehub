@@ -42,6 +42,8 @@ describe('external episode lookup recovery', () => {
     await waitFor(() =>
       expect(onPlayerChange).toHaveBeenCalledWith({
         id: 57281,
+        seriesId: 2510,
+        episode: 1,
         title: 'Money Heist - Season 1 episode 1',
       }),
     );
@@ -92,6 +94,8 @@ describe('external episode lookup recovery', () => {
       await waitFor(() =>
         expect(onPlayerChange).toHaveBeenCalledWith({
           id: 57281,
+          seriesId: 2510,
+          episode: 1,
           title: 'Money Heist - Season 1 episode 1',
         }),
       );

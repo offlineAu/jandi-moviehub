@@ -18,9 +18,8 @@ import { saveProgress, useLibraryStatus } from '@/lib/queries/library';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries/keys';
 import { cn, formatRuntime } from '@/lib/utils';
-import { isExternalPlaybackEvent } from './external-player-events';
 import { useRoomSourceCapabilities } from '@/lib/queries/room-sources';
-import { recentlyFailedPlayback, rememberPlaybackOutcome } from '@/lib/playback-evidence';
+import { rememberPlaybackOutcome } from '@/lib/playback-evidence';
 import type { PlaybackSource } from '@/lib/types';
 
 const SAVE_INTERVAL_MS = 10_000;
@@ -96,40 +95,9 @@ function Watch({ id }: { id: string }) {
   const playback = usePlayback(id);
   const capabilities = useRoomSourceCapabilities();
   const [directFailed, setDirectFailed] = React.useState(false);
-  const [directRecentlyFailed, setDirectRecentlyFailed] = React.useState(false);
   React.useEffect(() => {
     setDirectFailed(false);
-    setDirectRecentlyFailed(recentlyFailedPlayback(id, 'kisskh-direct'));
   }, [id]);
-  const pipeline = useQuery({
-    queryKey: ['playback-candidates', id],
-    queryFn: () =>
-      apiFetch<{
-        candidates: Array<{
-          provider: string;
-          state: 'listed' | 'missing' | 'unavailable' | 'disabled';
-        }>;
-      }>(`/room-sources/candidates/movie/${encodeURIComponent(id)}`),
-    enabled:
-      !!capabilities.data?.playbackPipeline &&
-      playback.isError &&
-      isApiError(playback.error) &&
-      playback.error.code === 'NOT_PLAYABLE',
-    retry: false,
-    staleTime: 0,
-  });
-  const pipelineWaiting = !!capabilities.data?.playbackPipeline && pipeline.isLoading;
-  const directState = pipeline.data?.candidates.find(
-    (candidate) => candidate.provider === 'kisskh-direct',
-  )?.state;
-  const alternateListed = pipeline.data?.candidates.some(
-    (candidate) => candidate.provider === 'vidsrc' && candidate.state === 'listed',
-  );
-  const directSkipped =
-    !capabilities.data?.kisskhDirectSync ||
-    directState === 'missing' ||
-    directState === 'disabled' ||
-    ((directState === 'unavailable' || directRecentlyFailed) && alternateListed);
   const direct = useQuery({
     queryKey: ['kisskh-solo-movie', id],
     queryFn: () =>
@@ -137,9 +105,8 @@ function Watch({ id }: { id: string }) {
         `/room-sources/kisskh/movie/${encodeURIComponent(id)}`,
       ),
     enabled:
-      !directSkipped &&
+      !!capabilities.data?.kisskhDirectSync &&
       !capabilities.isLoading &&
-      !pipelineWaiting &&
       playback.isError &&
       isApiError(playback.error) &&
       playback.error.code === 'NOT_PLAYABLE',
@@ -147,30 +114,10 @@ function Watch({ id }: { id: string }) {
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
-  const external = useQuery({
-    queryKey: ['external-source', id],
-    queryFn: () =>
-      apiFetch<{ available: boolean; embedUrl: string | null }>(
-        `/movies/${encodeURIComponent(id)}/external-source`,
-      ),
-    enabled:
-      !me.isLoading &&
-      playback.isError &&
-      isApiError(playback.error) &&
-      playback.error.code === 'NOT_PLAYABLE' &&
-      !capabilities.isLoading &&
-      !pipelineWaiting &&
-      (directSkipped || direct.isError || directFailed),
-    staleTime: 300000,
-    retry: false,
-  });
   const status = useLibraryStatus(id, account);
   const navigation = useSeriesNavigation(id);
   const playerRef = React.useRef<VideoPlayerHandle>(null);
   const [theater, setTheater] = React.useState(false);
-  const [externalAttempt, setExternalAttempt] = React.useState(0);
-  const [externalStarted, setExternalStarted] = React.useState(false);
-  const externalFrame = React.useRef<HTMLIFrameElement>(null);
   const sources = playback.data?.sources ?? direct.data?.sources;
   const previousEpisode = navigation.data?.navigation?.previous;
   const nextEpisode = navigation.data?.navigation?.next;
@@ -284,23 +231,12 @@ function Watch({ id }: { id: string }) {
     if (movie.data) document.title = `Watching ${movie.data.title} · Jandi MovieHub`;
   }, [movie.data]);
 
-  React.useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (isExternalPlaybackEvent(event, externalFrame.current?.contentWindow ?? null)) {
-        setExternalStarted(true);
-        reportPlayback('vidsrc', 'started');
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [reportPlayback]);
-
   let stage: React.ReactNode;
   if (playback.isLoading || me.isLoading || (account && status.isLoading)) {
     stage = <Skeleton className="aspect-video w-full rounded-2xl" />;
-  } else if (playback.isError && (capabilities.isLoading || pipelineWaiting || direct.isFetching)) {
+  } else if (playback.isError && (capabilities.isLoading || direct.isFetching)) {
     stage = <Skeleton className="aspect-video w-full rounded-2xl" />;
-  } else if (playback.isError && direct.data?.sources.length && !directFailed) {
+  } else if (playback.isError && direct.data?.sources.length) {
     stage = (
       <VideoPlayer
         ref={playerRef}
@@ -319,69 +255,31 @@ function Watch({ id }: { id: string }) {
     const notPlayable =
       isApiError(playback.error) &&
       (playback.error.code === 'NOT_PLAYABLE' || playback.error.status === 404);
-    stage =
-      notPlayable && external.isLoading ? (
-        <Skeleton className="aspect-video w-full rounded-2xl" />
-      ) : notPlayable && external.isError ? (
-        <ErrorState
-          className="aspect-video"
-          title="Couldn’t check another player"
-          error={external.error}
-          onRetry={() => void external.refetch()}
-          retrying={external.isFetching}
-        />
-      ) : notPlayable && external.data?.available && external.data.embedUrl ? (
-        <div>
-          <div className="aspect-video overflow-hidden rounded-2xl bg-black">
-            <iframe
-              key={externalAttempt}
-              ref={externalFrame}
-              src={external.data.embedUrl}
-              title={`Third-party player: ${title}`}
-              className="size-full"
-              allow="fullscreen; picture-in-picture"
-              allowFullScreen
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3 px-4 sm:px-0">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setExternalStarted(false);
-                setExternalAttempt((attempt) => attempt + 1);
-              }}
-            >
-              Reload player
-            </Button>
-            <span className="text-sm text-muted">
-              {externalStarted
-                ? 'The third-party player reported playback.'
-                : 'Source listed; playback has not been confirmed. The movie may be unavailable.'}
-            </span>
-          </div>
-        </div>
-      ) : notPlayable ? (
-        <EmptyState
-          icon={Ban}
-          className="aspect-video"
-          title="Not available to stream"
-          description="We have details for this title but no license to play it. Pick another movie, or check back later."
-          action={
-            <Button asChild variant="secondary">
-              <Link href={`/movies/${id}`}>Back to details</Link>
-            </Button>
-          }
-        />
-      ) : (
-        <ErrorState
-          className="aspect-video"
-          title="The stream didn’t load"
-          error={playback.error}
-          onRetry={() => void playback.refetch()}
-          retrying={playback.isFetching}
-        />
-      );
+    stage = notPlayable ? (
+      <EmptyState
+        icon={Ban}
+        className="aspect-video"
+        title="No direct stream available"
+        description="This title is not currently available in the Jandi player. Please try again later."
+        action={
+          <Button
+            variant="secondary"
+            onClick={() => void direct.refetch()}
+            disabled={!capabilities.data?.kisskhDirectSync}
+          >
+            Try again
+          </Button>
+        }
+      />
+    ) : (
+      <ErrorState
+        className="aspect-video"
+        title="The stream didn’t load"
+        error={playback.error}
+        onRetry={() => void playback.refetch()}
+        retrying={playback.isFetching}
+      />
+    );
   } else if (sources?.length) {
     stage = (
       <VideoPlayer

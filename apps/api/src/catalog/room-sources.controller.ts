@@ -222,6 +222,49 @@ export class RoomSourcesController {
     };
   }
   @Public()
+  @RateLimit({ name: 'kisskh:solo-source-episode', limit: 30, windowSec: 60, by: 'user' })
+  @Header('Cache-Control', 'private, no-store')
+  @Get('kisskh/source-episode')
+  async sourceEpisode(
+    @ValidQuery(
+      z.object({
+        seriesId: z.coerce.number().int().positive().max(2147483647),
+        episodeId: z.coerce.number().int().positive().max(2147483647),
+        episode: z.coerce.number().int().min(1).max(1000),
+      }),
+    )
+    query: {
+      seriesId: number;
+      episodeId: number;
+      episode: number;
+    },
+  ) {
+    const { series } = await this.series.show(String(query.seriesId));
+    if (
+      !series.episodes.some((item) => item.id === query.episodeId && item.number === query.episode)
+    )
+      throw Errors.badRequest(
+        'KISSKH_INVALID_EPISODE',
+        'This episode is not listed in the selected source.',
+      );
+    const [source, captions] = await Promise.all([
+      this.kisskhStream.resolve(query),
+      this.kisskhStream.captions('series', `kisskh:${query.seriesId}:1:${query.episode}`),
+    ]);
+    return {
+      sources: [
+        {
+          assetId: `kisskh-direct:source:${query.seriesId}:${query.episodeId}`,
+          label: 'KissKH',
+          ...source,
+          durationSec: 0,
+          captions,
+          license: null,
+        },
+      ],
+    };
+  }
+  @Public()
   @RateLimit({ name: 'room-sources:check', limit: 120, windowSec: 60, by: 'user' })
   @Get('check')
   async check(

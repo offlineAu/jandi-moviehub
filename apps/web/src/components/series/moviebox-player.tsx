@@ -4,6 +4,8 @@ import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, isApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { VideoPlayer } from '@/components/player';
+import type { PlaybackSource } from '@/lib/types';
 import { ErrorState } from '@/components/ui/error-state';
 import { NativeSelect } from '@/components/ui/native-select';
 
@@ -117,13 +119,8 @@ function MovieboxVideo({
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const [failed, setFailed] = React.useState(false);
   const [captionUrl, setCaptionUrl] = React.useState<string | null>(null);
-  const [sourceId, setSourceId] = React.useState<string | null>(null);
-  const resume = React.useRef<{ time: number; playing: boolean } | null>(null);
-  const video = React.useRef<HTMLVideoElement>(null);
   React.useEffect(() => {
-    setFailed(false);
     const text = playback.data?.englishVtt;
     if (!text) {
       setCaptionUrl(null);
@@ -133,10 +130,20 @@ function MovieboxVideo({
     setCaptionUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [playback.data]);
-  const enableCaptions = () => {
-    const track = video.current?.textTracks[0];
-    if (track) track.mode = 'showing';
-  };
+  const sources = React.useMemo<PlaybackSource[]>(
+    () =>
+      (playback.data?.sources ?? []).map((source) => ({
+        assetId: `moviebox:${source.id}`,
+        label: `${source.resolution}p`,
+        format: 'MP4',
+        mimeType: 'video/mp4',
+        durationSec: 0,
+        url: source.url,
+        captions: captionUrl ? [{ lang: 'en', label: 'English', url: captionUrl }] : [],
+        license: null,
+      })),
+    [playback.data?.sources, captionUrl],
+  );
   if (playback.isPending || playback.isFetching)
     return (
       <div className="grid aspect-video place-items-center rounded-2xl bg-black text-muted">
@@ -158,78 +165,25 @@ function MovieboxVideo({
         onRetry={() => void playback.refetch()}
       />
     );
-  const source =
-    playback.data.sources.find((item) => item.id === sourceId) ?? playback.data.sources[0];
-  if (!source) return <p>No free MP4 source is available for this episode.</p>;
+  if (!sources.length) return <p>No direct MP4 source is available for this episode.</p>;
   return (
     <section aria-label="MovieBox original audio player">
-      <video
-        key={source.url}
-        ref={video}
-        src={source.url}
-        controls
-        playsInline
+      <VideoPlayer
+        sources={sources}
+        title="Original Spanish audio"
+        mode="solo"
         autoPlay
-        preload="metadata"
-        aria-label="Original Spanish audio"
-        className="aspect-video w-full rounded-2xl bg-black"
-        onError={() => setFailed(true)}
-        onLoadedMetadata={() => {
-          enableCaptions();
-          const previous = resume.current;
-          resume.current = null;
-          if (previous && video.current) {
-            video.current.currentTime = previous.time;
-            if (previous.playing) void video.current.play().catch(() => {});
-          }
-        }}
-      >
-        {captionUrl && (
-          <track
-            src={captionUrl}
-            kind="subtitles"
-            srcLang="en"
-            label="English"
-            default
-            onLoad={enableCaptions}
-          />
-        )}
-      </video>
+        onRetrySource={() => void playback.refetch()}
+      />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
         <p>
-          Original Spanish audio · {source.resolution}p ·{' '}
-          {captionUrl ? 'English subtitles' : 'English subtitles unavailable'}
+          Original Spanish audio ·{' '}
+          {captionUrl ? 'English subtitles available' : 'English subtitles unavailable'}
         </p>
-        {playback.data.sources.length > 1 ? (
-          <NativeSelect
-            aria-label="Video quality"
-            value={source.id}
-            onChange={(event) => {
-              if (video.current)
-                resume.current = {
-                  time: video.current.currentTime,
-                  playing: !video.current.paused,
-                };
-              setSourceId(event.target.value);
-            }}
-          >
-            {playback.data.sources.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.resolution}p
-              </option>
-            ))}
-          </NativeSelect>
-        ) : null}
         <Button variant="secondary" size="sm" onClick={() => void playback.refetch()}>
           Refresh video and subtitles
         </Button>
       </div>
-      {failed && (
-        <p role="alert" className="mt-3 text-sm text-muted">
-          The video could not be loaded. Its link may have expired or the provider may block
-          playback from this site. Refresh the source or choose KissKH.
-        </p>
-      )}
       {!captionUrl && (
         <p className="mt-3 text-sm text-muted">
           The provider did not return usable English captions for this MP4. Playback has not been

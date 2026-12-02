@@ -18,7 +18,9 @@ vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof ApiModule>()),
   apiFetch: vi.fn(),
 }));
-vi.mock('@/components/player', () => ({ VideoPlayer: () => <div data-testid="jandi-player" /> }));
+vi.mock('@/components/player', () => ({
+  VideoPlayer: () => <div data-testid="jandi-player" aria-label="Original Spanish audio" />,
+}));
 const counts = [13, 9, 8, 8, 10];
 const parts = counts.map((count, index) => ({
   number: index + 1,
@@ -163,13 +165,13 @@ describe('provider episode navigation', () => {
   it('uses KissKH episode IDs and actual counts and preserves the provider in navigation', async () => {
     navigation.query = 'provider=kisskh&numbering=provider';
     mount('1', '2');
-    const frame = await screen.findByTitle('Money Heist · KissKH · Part 1, Episode 2 player');
-    expect(frame.getAttribute('src')).toBe('https://kisskh.megaplay.su/kisskh/102');
+    expect(await screen.findByText('No direct stream is available for this episode.')).toBeTruthy();
+    expect(document.querySelector('iframe')).toBeNull();
     expect(
       screen.getByRole('option', { name: 'Money Heist - Season 1 · 2 episodes' }),
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: /Next P2 E1/ }).getAttribute('href')).toBe(
-      providerWatchHref('kisskh', 2, 1),
+      providerWatchHref('kisskh-direct', 2, 1),
     );
   });
   it('keeps provider playback available if optional artwork metadata fails', async () => {
@@ -186,11 +188,11 @@ describe('provider episode navigation', () => {
     mount('1', '1');
     await screen.findByLabelText('Original Spanish audio');
     fireEvent.change(screen.getByRole('combobox', { name: 'Playback provider' }), {
-      target: { value: 'kisskh' },
+      target: { value: 'kisskh-direct' },
     });
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenCalledWith(
-        '/watch/tv/71446/season/1/episode/1?provider=kisskh',
+        '/watch/tv/71446/season/1/episode/1?provider=kisskh-direct',
       ),
     );
   });
