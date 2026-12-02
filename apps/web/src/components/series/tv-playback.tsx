@@ -93,7 +93,15 @@ export function TvPlayback({
             title={seriesTitle}
             season={Number(season)}
             episode={Number(episode)}
-            preferredSourceId={id === '37854' && season === '1' ? 1266 : undefined}
+            preferredSourceId={
+              season === '1'
+                ? id === '37854'
+                  ? 1266
+                  : id === '46298'
+                    ? 1363
+                    : undefined
+                : undefined
+            }
             onPlayerChange={setSelected}
             onStatusChange={setSourceStatus}
           />

@@ -179,3 +179,37 @@ it('prefers a reviewed anime source over a similarly named live-action season', 
   );
   expect(apiFetch).not.toHaveBeenCalledWith('/external-series/8888');
 });
+
+it('accepts a reviewed source with a different provider title', async () => {
+  vi.mocked(apiFetch)
+    .mockReset()
+    .mockImplementation(async (path) => {
+      if (path === '/external-series/search')
+        return { items: [{ id: 1363, title: 'Hunter X Hunter 2011' }] };
+      if (path === '/external-series/1363')
+        return {
+          series: { id: 1363, title: 'Hunter X Hunter 2011', episodes: [{ id: 123, number: 1 }] },
+        };
+      throw new Error(`Unexpected request ${path}`);
+    });
+  const onPlayerChange = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ExternalEpisodes
+        title="Hunter x Hunter"
+        season={1}
+        episode={1}
+        preferredSourceId={1363}
+        onPlayerChange={onPlayerChange}
+        onStatusChange={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(onPlayerChange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 123, seriesId: 1363 }),
+    ),
+  );
+});

@@ -65,7 +65,7 @@ export function ExternalEpisodes({
     staleTime: 300000,
   });
   const matches = (search.data?.items ?? [])
-    .filter((item) => matchesSeries(item.title, title))
+    .filter((item) => item.id === preferredSourceId || matchesSeries(item.title, title))
     .sort((a, b) => {
       const number = (name: string) => Number(name.match(/\b(?:season|part)\s*(\d+)/i)?.[1] ?? 0);
       return number(a.title) - number(b.title) || a.title.localeCompare(b.title);

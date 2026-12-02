@@ -54,12 +54,12 @@ function WatchButton({
   movie,
   signedIn,
   isGuest,
-  thirdParty = false,
+  directSource = false,
 }: {
   movie: MovieDetail;
   signedIn: boolean;
   isGuest: boolean;
-  thirdParty?: boolean;
+  directSource?: boolean;
 }) {
   const status = useLibraryStatus(movie.id, signedIn && !isGuest);
   const progress = status.data?.progress;
@@ -69,8 +69,8 @@ function WatchButton({
       <Button asChild size="lg">
         <Link href={`/watch/${movie.id}`}>
           <Play className="fill-current" aria-hidden="true" />
-          {thirdParty
-            ? 'Try third-party player'
+          {directSource
+            ? 'Try Jandi player'
             : resumable
               ? `Resume from ${formatTime(progress.positionSec)}`
               : 'Watch now'}
@@ -109,7 +109,7 @@ export function MovieDetailView({ id }: { id: string }) {
       apiFetch<{ available: boolean; embedUrl: string | null }>(
         `/movies/${encodeURIComponent(id)}/external-source`,
       ),
-    enabled: !!movieQuery.data && !movieQuery.data.playable,
+    enabled: !!movieQuery.data && !movieQuery.data.playable && !!roomCapabilities.data?.vidsrcSync,
     staleTime: 300000,
     retry: false,
   });
@@ -292,12 +292,12 @@ export function MovieDetailView({ id }: { id: string }) {
 
         {/* Actions */}
         <Reveal immediate delay={0.55} y={16} className="mt-8 flex flex-wrap items-center gap-3">
-          {movie.playable || external.data?.available ? (
+          {movie.playable || roomCapabilities.data?.kisskhDirectSync ? (
             <WatchButton
               movie={movie}
               signedIn={!!user}
               isGuest={!!user?.isGuest}
-              thirdParty={!movie.playable}
+              directSource={!movie.playable}
             />
           ) : null}
           {me.isLoading ? (
@@ -316,7 +316,9 @@ export function MovieDetailView({ id }: { id: string }) {
             </Button>
           ) : null}
         </Reveal>
-        {!movie.playable && !external.data?.available ? (
+        {!movie.playable &&
+        !roomCapabilities.data?.kisskhDirectSync &&
+        !roomCapabilities.isLoading ? (
           <div className="mt-5 flex max-w-2xl gap-3 rounded-xl border border-border-strong bg-secondary/80 px-4 py-3 text-sm">
             <Ban className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
             <p>

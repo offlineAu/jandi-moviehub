@@ -73,6 +73,9 @@ const curatedAnime = [
   { id: '13916', title: 'Death Note' },
   { id: '30984', title: 'Bleach' },
   { id: '31911', title: 'Fullmetal Alchemist: Brotherhood' },
+  { id: '114410', title: 'Chainsaw Man' },
+  { id: '88803', title: 'Vinland Saga' },
+  { id: '46298', title: 'Hunter x Hunter (2011)' },
 ] as const;
 
 export function AnimeBrowser() {
