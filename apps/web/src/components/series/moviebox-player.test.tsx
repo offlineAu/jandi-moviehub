@@ -90,3 +90,23 @@ it('explains a missing API route and supports retry', async () => {
   await screen.findByTestId('jandi-player');
   expect(screen.getByText(/English subtitles unavailable/)).toBeTruthy();
 });
+
+it('shows the original English audio label for MobLand', async () => {
+  vi.mocked(apiFetch).mockResolvedValue({
+    audioLanguage: 'en',
+    sources: [{ id: '480', resolution: 480, url: '/media/480' }],
+    englishVtt: null,
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MovieboxPlayer id="247718" season="1" episode="1" />
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId('jandi-player');
+  expect(player.props?.title).toBe('Original English audio');
+  expect(apiFetch).toHaveBeenCalledWith('/moviebox/playback', {
+    query: { tvId: '247718', season: '1', episode: '1' },
+  });
+});

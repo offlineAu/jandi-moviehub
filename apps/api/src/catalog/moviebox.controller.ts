@@ -20,9 +20,19 @@ import { providerFailure } from './provider-error';
 import { ValidQuery } from '../common/zod';
 
 // Explicit provider mapping from the owner's captured original-language title response.
-const original = { subjectId: '222030967182086936', detailPath: 'money-heist-8UcoFG3Uog' };
+const original = {
+  subjectId: '222030967182086936',
+  detailPath: 'money-heist-8UcoFG3Uog',
+  language: 'es' as const,
+};
+const mobland = {
+  subjectId: '4335165664987072680',
+  detailPath: 'mobland-wWHa6Cu6fa5',
+  language: 'en' as const,
+};
+const movieboxTitles = { '71446': original, '247718': mobland } as const;
 const querySchema = z.object({
-  tvId: z.literal('71446'),
+  tvId: z.enum(['71446', '247718']),
   season: z.coerce.number().int().min(1).max(100),
   episode: z.coerce.number().int().min(1).max(1000),
   numbering: z.literal('provider').optional(),
@@ -40,7 +50,7 @@ const detailSchema = z.object({
     isForbid: z.boolean(),
     accessStrategy: policy.nullable(),
     subject: z.object({
-      subjectId: z.literal(original.subjectId),
+      subjectId: z.string().min(1).max(40),
       dubs: z.array(
         z.object({ subjectId: z.string(), original: z.boolean(), lanCode: z.string() }),
       ),
@@ -189,28 +199,32 @@ type MovieboxEpisodeList = {
 export class MovieboxService {
   private episodeCatalog: { expires: number; value: MovieboxEpisodeList } | null = null;
   private episodeRequest: Promise<MovieboxEpisodeList> | null = null;
-  private detailCache: { expires: number; value: unknown } | null = null;
-  private detailRequest: Promise<unknown> | null = null;
+  private readonly detailCache = new Map<string, { expires: number; value: unknown }>();
+  private readonly detailRequests = new Map<string, Promise<unknown>>();
 
-  private async detail(): Promise<unknown> {
-    if (this.detailCache && this.detailCache.expires > Date.now())
-      return structuredClone(this.detailCache.value);
-    if (!this.detailRequest) {
-      this.detailRequest = json(
-        `https://h5-api.aoneroom.com/wefeed-h5api-bff/detail?${new URLSearchParams({ detailPath: original.detailPath })}`,
+  private async detail(title: typeof original | typeof mobland = original): Promise<unknown> {
+    const cached = this.detailCache.get(title.subjectId);
+    if (cached && cached.expires > Date.now()) return structuredClone(cached.value);
+    let request = this.detailRequests.get(title.subjectId);
+    if (!request) {
+      request = json(
+        `https://h5-api.aoneroom.com/wefeed-h5api-bff/detail?${new URLSearchParams({ detailPath: title.detailPath })}`,
         undefined,
         true,
       )
         .then((value) => {
-          if (!detailSchema.safeParse(value).success) throw unavailable();
-          this.detailCache = { value, expires: Date.now() + 10000 };
+          const parsed = detailSchema.safeParse(value);
+          if (!parsed.success || parsed.data.data.subject.subjectId !== title.subjectId)
+            throw unavailable();
+          this.detailCache.set(title.subjectId, { value, expires: Date.now() + 10000 });
           return value;
         })
         .finally(() => {
-          this.detailRequest = null;
+          this.detailRequests.delete(title.subjectId);
         });
+      this.detailRequests.set(title.subjectId, request);
     }
-    return structuredClone(await this.detailRequest);
+    return structuredClone(await request);
   }
 
   async episodes(): Promise<MovieboxEpisodeList> {
@@ -329,7 +343,8 @@ export class MovieboxService {
     const explicitSource = query.sourcePart !== undefined || query.sourceEpisode !== undefined;
     if (
       explicitSource &&
-      (query.season !== 1 ||
+      (query.tvId !== '71446' ||
+        query.season !== 1 ||
         !query.sourcePart ||
         !query.sourceEpisode ||
         query.sourceEpisode > (query.sourcePart === 1 ? 13 : 9))
@@ -340,17 +355,24 @@ export class MovieboxService {
         'MOVIEBOX_INVALID_SOURCE',
         'Use either provider numbering or an explicit source selection.',
       );
-    if (!query.numbering && query.season === 1 && query.episode > 13 && !explicitSource)
+    if (
+      query.tvId === '71446' &&
+      !query.numbering &&
+      query.season === 1 &&
+      query.episode > 13 &&
+      !explicitSource
+    )
       throw Errors.badRequest(
         'MOVIEBOX_SOURCE_SELECTION_REQUIRED',
         'Season 1 uses a different episode cut. Choose a source part and episode to watch.',
       );
-    const rawMetadata = await this.detail();
+    const title = movieboxTitles[query.tvId];
+    const rawMetadata = await this.detail(title);
     const metadata = detailSchema.safeParse(rawMetadata);
     if (!metadata.success) throw unavailable();
     const data = metadata.data.data;
     const originalAudio = data.subject.dubs.find(
-      (dub) => dub.subjectId === original.subjectId && dub.original && dub.lanCode === 'es',
+      (dub) => dub.subjectId === title.subjectId && dub.original && dub.lanCode === title.language,
     );
     if (!originalAudio) throw unavailable();
     // Title-level freeEpisodeCount does not describe season/episode availability.
@@ -361,7 +383,7 @@ export class MovieboxService {
         'MovieBox has marked this title as unavailable for playback.',
         'MOVIEBOX_ACCESS_REQUIRED',
       );
-    if (query.numbering) {
+    if (query.numbering || query.tvId === '247718') {
       const resources = providerDetailSchema.safeParse(rawMetadata);
       if (!resources.success) throw unavailable();
       const part = resources.data.data.resource.seasons.find((part) => part.se === query.season);
@@ -375,18 +397,21 @@ export class MovieboxService {
       ? { season: query.season, episode: query.episode }
       : explicitSource
         ? { season: query.sourcePart!, episode: query.sourceEpisode! }
-        : providerEpisode(query.tvId, query.season, query.episode);
+        : query.tvId === '71446'
+          ? providerEpisode(query.tvId, query.season, query.episode)
+          : { season: query.season, episode: query.episode };
     // The public player sends its full page URL. Without this context the provider
     // returns hasResource:false, even for anonymously playable episodes.
-    const referer = `https://movie-box.co/spa/videoPlayPage/movies/${original.detailPath}?${new URLSearchParams(
+    const referer = `https://movie-box.co/spa/videoPlayPage/movies/${title.detailPath}?${new URLSearchParams(
       {
-        id: original.subjectId,
+        id: title.subjectId,
         detailSe: String(sourceEpisode.season),
         detailEp: String(sourceEpisode.episode),
       },
     )}`;
     const params = new URLSearchParams({
-      ...original,
+      subjectId: title.subjectId,
+      detailPath: title.detailPath,
       se: String(sourceEpisode.season),
       ep: String(sourceEpisode.episode),
       streamSignType: '1',
@@ -423,7 +448,12 @@ export class MovieboxService {
     if (!selected) throw unavailable();
     let englishVtt: string | null = null;
     try {
-      const captionParams = new URLSearchParams({ ...original, format: 'MP4', id: selected.id });
+      const captionParams = new URLSearchParams({
+        subjectId: title.subjectId,
+        detailPath: title.detailPath,
+        format: 'MP4',
+        id: selected.id,
+      });
       const captions = captionsSchema.safeParse(
         await json(
           `https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/caption?${captionParams}`,
@@ -442,7 +472,7 @@ export class MovieboxService {
     }
     return {
       durationSec: selected.duration,
-      audioLanguage: 'es',
+      audioLanguage: title.language,
       sources: streams.map((s) => ({
         id: s.id,
         url: this.mediaUrl(s.url, referer, englishVtt),

@@ -81,7 +81,9 @@ export function TvPlayback({
             </Button>
           )}
         </>
-      ) : !availability.data?.playable && !availability.isError && id === '71446' ? (
+      ) : !availability.data?.playable &&
+        !availability.isError &&
+        (id === '71446' || id === '247718') ? (
         <MovieboxPlayer id={id} season={season} episode={episode} />
       ) : !availability.data?.playable &&
         !availability.isError &&

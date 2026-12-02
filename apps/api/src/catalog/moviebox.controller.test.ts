@@ -455,3 +455,28 @@ describe('MovieBox free playback', () => {
     expect(() => srtToVtt('<html>Access denied</html>')).toThrow();
   });
 });
+
+it('resolves the verified MobLand mapping and respects episode access restrictions', async () => {
+  const data = fixtures();
+  const moblandId = '4335165664987072680';
+  data.detail.data.subject = {
+    subjectId: moblandId,
+    dubs: [{ subjectId: moblandId, original: true, lanCode: 'en' }],
+  };
+  data.detail.data.resource.seasons = [{ se: 1, maxEp: 10 }];
+  const fetchMock = network(data);
+  const controller = new MovieboxController();
+  const result = await controller.playback({ tvId: '247718', season: 1, episode: 1 });
+  expect(result.audioLanguage).toBe('en');
+  expect(result.sources).toHaveLength(1);
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('detailPath=mobland-wWHa6Cu6fa5'))).toBe(
+    true,
+  );
+  await expect(
+    controller.playback({ tvId: '247718', season: 1, episode: 11 }),
+  ).rejects.toMatchObject({ code: 'MOVIEBOX_INVALID_SOURCE' });
+  data.play.data.limited = true;
+  await expect(
+    controller.playback({ tvId: '247718', season: 1, episode: 1 }),
+  ).rejects.toMatchObject({ code: 'MOVIEBOX_ACCESS_REQUIRED' });
+});

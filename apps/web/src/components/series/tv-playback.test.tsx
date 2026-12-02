@@ -65,3 +65,36 @@ it('resolves a matching series episode into the Jandi player', async () => {
   );
   expect(view.container.querySelector('iframe')).toBeNull();
 });
+
+it('uses the MovieBox direct stream for MobLand when no owned episode is linked', async () => {
+  vi.mocked(apiFetch).mockImplementation(async (path) => {
+    if (path.endsWith('/availability')) return { playable: false };
+    if (path === '/room-sources/capabilities') return { kisskhDirectSync: true };
+    if (path === '/moviebox/playback')
+      return {
+        audioLanguage: 'en',
+        sources: [{ id: '480', resolution: 480, url: '/media/480' }],
+        englishVtt: null,
+      };
+    throw new Error(`Unexpected request ${path}`);
+  });
+  const view = render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TvPlayback
+        id="247718"
+        season="1"
+        episode="1"
+        title="Stick or Twist"
+        seriesTitle="MobLand"
+        still={null}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Original English audio/)).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledWith('/moviebox/playback', {
+    query: { tvId: '247718', season: '1', episode: '1' },
+  });
+  expect(view.container.querySelector('iframe')).toBeNull();
+});

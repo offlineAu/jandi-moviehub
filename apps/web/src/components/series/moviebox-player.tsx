@@ -10,7 +10,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { NativeSelect } from '@/components/ui/native-select';
 
 type Session = {
-  audioLanguage: 'es';
+  audioLanguage: 'es' | 'en';
   sources: { id: string; url: string; resolution: number }[];
   englishVtt: string | null;
   subtitleStatus: 'AVAILABLE' | 'UNAVAILABLE';
@@ -147,7 +147,7 @@ function MovieboxVideo({
   if (playback.isPending || playback.isFetching)
     return (
       <div className="grid aspect-video place-items-center rounded-2xl bg-black text-muted">
-        Loading original Spanish audio and English subtitles…
+        Loading original audio and subtitles…
       </div>
     );
   if (playback.isError)
@@ -166,18 +166,20 @@ function MovieboxVideo({
       />
     );
   if (!sources.length) return <p>No direct MP4 source is available for this episode.</p>;
+  const audioLabel =
+    playback.data.audioLanguage === 'en' ? 'Original English audio' : 'Original Spanish audio';
   return (
     <section aria-label="MovieBox original audio player">
       <VideoPlayer
         sources={sources}
-        title="Original Spanish audio"
+        title={audioLabel}
         mode="solo"
         autoPlay
         onRetrySource={() => void playback.refetch()}
       />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
         <p>
-          Original Spanish audio ·{' '}
+          {audioLabel} ·{' '}
           {captionUrl ? 'English subtitles available' : 'English subtitles unavailable'}
         </p>
         <Button variant="secondary" size="sm" onClick={() => void playback.refetch()}>
