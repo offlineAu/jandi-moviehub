@@ -95,8 +95,12 @@ function Watch({ id }: { id: string }) {
   const playback = usePlayback(id);
   const capabilities = useRoomSourceCapabilities();
   const [directFailed, setDirectFailed] = React.useState(false);
+  const [localFailed, setLocalFailed] = React.useState(false);
+  const [useAlternate, setUseAlternate] = React.useState(false);
   React.useEffect(() => {
     setDirectFailed(false);
+    setLocalFailed(false);
+    setUseAlternate(false);
   }, [id]);
   const direct = useQuery({
     queryKey: ['kisskh-solo-movie', id],
@@ -107,9 +111,8 @@ function Watch({ id }: { id: string }) {
     enabled:
       !!capabilities.data?.kisskhDirectSync &&
       !capabilities.isLoading &&
-      playback.isError &&
-      isApiError(playback.error) &&
-      playback.error.code === 'NOT_PLAYABLE',
+      (useAlternate ||
+        (playback.isError && isApiError(playback.error) && playback.error.code === 'NOT_PLAYABLE')),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -118,7 +121,9 @@ function Watch({ id }: { id: string }) {
   const navigation = useSeriesNavigation(id);
   const playerRef = React.useRef<VideoPlayerHandle>(null);
   const [theater, setTheater] = React.useState(false);
-  const sources = playback.data?.sources ?? direct.data?.sources;
+  const sources = useAlternate
+    ? direct.data?.sources
+    : (playback.data?.sources ?? direct.data?.sources);
   const previousEpisode = navigation.data?.navigation?.previous;
   const nextEpisode = navigation.data?.navigation?.next;
   const ready = account && !!sources?.length && !status.isLoading;
@@ -234,21 +239,39 @@ function Watch({ id }: { id: string }) {
   let stage: React.ReactNode;
   if (playback.isLoading || me.isLoading || (account && status.isLoading)) {
     stage = <Skeleton className="aspect-video w-full rounded-2xl" />;
-  } else if (playback.isError && (capabilities.isLoading || direct.isFetching)) {
+  } else if ((playback.isError || useAlternate) && (capabilities.isLoading || direct.isFetching)) {
     stage = <Skeleton className="aspect-video w-full rounded-2xl" />;
-  } else if (playback.isError && direct.data?.sources.length) {
+  } else if ((playback.isError || useAlternate) && direct.data?.sources.length) {
     stage = (
       <VideoPlayer
         ref={playerRef}
         sources={direct.data.sources}
         title={title}
         mode="solo"
-        startAtSec={startAt}
+        startAtSec={useAlternate ? 0 : startAt}
         autoPlay
         onTimeUpdate={onDirectTimeUpdate}
         onBufferingChange={onDirectBuffering}
         onPlaybackErrorChange={onDirectError}
         onRetrySource={() => void direct.refetch()}
+      />
+    );
+  } else if (useAlternate) {
+    stage = (
+      <EmptyState
+        icon={Ban}
+        className="aspect-video"
+        title="No alternative direct stream available"
+        description="Try the previous source or check back later."
+        action={
+          <Button
+            variant="secondary"
+            onClick={() => void direct.refetch()}
+            disabled={direct.isFetching}
+          >
+            Try again
+          </Button>
+        }
       />
     );
   } else if (playback.isError) {
@@ -290,6 +313,7 @@ function Watch({ id }: { id: string }) {
         startAtSec={startAt}
         autoPlay
         onTimeUpdate={onTimeUpdate}
+        onPlaybackErrorChange={setLocalFailed}
         onPrevious={
           previousEpisode?.playable
             ? () => router.push(`/watch/${previousEpisode.movieId}`)
@@ -326,6 +350,24 @@ function Watch({ id }: { id: string }) {
         )}
       >
         {stage}
+        {capabilities.data?.kisskhDirectSync &&
+          !playback.isError &&
+          (localFailed || useAlternate) && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 px-4 sm:px-0">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setUseAlternate((value) => !value);
+                  setDirectFailed(false);
+                }}
+              >
+                {useAlternate ? 'Return to previous source' : 'Try another source'}
+              </Button>
+              <span className="text-sm text-muted">
+                The alternative may be a different edition and starts from the beginning.
+              </span>
+            </div>
+          )}
       </div>
       <div className="mx-auto mt-6 w-full max-w-6xl px-4 sm:px-6">
         {m ? (

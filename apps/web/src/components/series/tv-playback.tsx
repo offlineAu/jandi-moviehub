@@ -30,6 +30,7 @@ export function TvPlayback({
   belowPlayer?: React.ReactNode;
 }) {
   const [failed, setFailed] = React.useState(false);
+  const [useAlternate, setUseAlternate] = React.useState(false);
   const [selected, setSelected] = React.useState<{
     id: number;
     title: string;
@@ -40,8 +41,10 @@ export function TvPlayback({
   const capabilities = useRoomSourceCapabilities();
   React.useEffect(() => {
     setFailed(false);
+    setUseAlternate(false);
     setSelected(null);
   }, [id, season, episode]);
+  const hasMoviebox = ['71446', '247718', '103540', '4614'].includes(id);
   const path = `/tv/${encodeURIComponent(id)}/seasons/${encodeURIComponent(season)}/episodes/${encodeURIComponent(episode)}`;
   const availability = useQuery({
     queryKey: ['tv-playable', id, season, episode],
@@ -64,7 +67,10 @@ export function TvPlayback({
         >
           Checking playback…
         </div>
-      ) : availability.data?.playable && playback.data?.sources.length && !failed ? (
+      ) : availability.data?.playable &&
+        playback.data?.sources.length &&
+        !failed &&
+        !useAlternate ? (
         <>
           <VideoPlayer
             sources={playback.data.sources}
@@ -81,11 +87,9 @@ export function TvPlayback({
             </Button>
           )}
         </>
-      ) : !availability.data?.playable &&
-        !availability.isError &&
-        ['71446', '247718', '103540', '4614'].includes(id) ? (
+      ) : !availability.data?.playable && !availability.isError && hasMoviebox && !useAlternate ? (
         <MovieboxPlayer id={id} season={season} episode={episode} />
-      ) : !availability.data?.playable &&
+      ) : (!availability.data?.playable || useAlternate) &&
         !availability.isError &&
         capabilities.data?.kisskhDirectSync ? (
         <>
@@ -140,6 +144,27 @@ export function TvPlayback({
           </Button>
         </div>
       )}
+      {capabilities.data?.kisskhDirectSync &&
+        !!availability.data &&
+        !availability.isError &&
+        ((!availability.data?.playable && hasMoviebox) ||
+          (availability.data?.playable && (failed || useAlternate))) && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setUseAlternate((value) => !value);
+                setSelected(null);
+              }}
+            >
+              {useAlternate ? 'Return to previous source' : 'Try another source'}
+            </Button>
+            <p className="text-sm text-muted">
+              Episode numbering and editions can differ between sources.
+            </p>
+          </div>
+        )}
       {belowPlayer}
     </>
   );

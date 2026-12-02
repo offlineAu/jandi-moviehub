@@ -7,6 +7,7 @@ import type * as ApiModule from '@/lib/api';
 import { WatchView } from './watch-view';
 
 const auth = vi.hoisted(() => ({ user: null as null | { id: string; isGuest: boolean } }));
+const playbackState = vi.hoisted(() => ({ local: false }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/queries/auth', () => ({ useMe: () => ({ data: auth.user, isLoading: false }) }));
 vi.mock('@/components/player', () => ({
@@ -18,10 +19,13 @@ vi.mock('@/components/player', () => ({
 }));
 vi.mock('@/lib/queries/catalog', () => ({
   useMovie: () => ({ data: { title: 'Example', genres: [] } }),
-  usePlayback: () => ({
-    isError: true,
-    error: new ApiError({ status: 404, code: 'NOT_PLAYABLE', message: 'Not available' }),
-  }),
+  usePlayback: () =>
+    playbackState.local
+      ? { isError: false, data: { sources: [{ url: 'https://owned.example/video.mp4' }] } }
+      : {
+          isError: true,
+          error: new ApiError({ status: 404, code: 'NOT_PLAYABLE', message: 'Not available' }),
+        },
   useSeriesNavigation: () => ({}),
 }));
 vi.mock('@/lib/queries/library', () => ({
@@ -37,6 +41,7 @@ vi.mock('@/lib/api', async (original) => ({
 }));
 beforeEach(() => {
   auth.user = null;
+  playbackState.local = false;
   vi.mocked(apiFetch).mockReset();
 });
 function mount() {
@@ -69,4 +74,23 @@ it('shows an unavailable message when no direct source exists', async () => {
   const view = mount();
   expect(await screen.findByText('No direct stream available')).toBeTruthy();
   expect(view.container.querySelector('iframe')).toBeNull();
+});
+
+it('offers an alternative direct source after an owned stream fails', async () => {
+  playbackState.local = true;
+  vi.mocked(apiFetch).mockResolvedValue({
+    sources: [{ url: 'https://media.example/alternative.m3u8' }],
+  });
+  const view = mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Simulate failed stream' }));
+  expect(vi.mocked(apiFetch).mock.calls.some(([path]) => path.includes('kisskh/movie'))).toBe(
+    false,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Try another source' }));
+  expect(await screen.findByRole('button', { name: 'Return to previous source' })).toBeTruthy();
+  await vi.waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/room-sources/kisskh/movie/movie'));
+  expect(await screen.findByRole('button', { name: 'Simulate failed stream' })).toBeTruthy();
+  expect(view.container.querySelector('iframe')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Return to previous source' }));
+  expect(await screen.findByRole('button', { name: 'Try another source' })).toBeTruthy();
 });

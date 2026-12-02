@@ -2,7 +2,7 @@
 
 ## Current behavior
 
-Solo movie playback first checks the local catalog, then attempts a KissKH direct stream when enabled. If that lookup or the player fails, Jandi checks the existing third-party embed automatically. The embed is a listed candidate, not proof of playback; it can fail independently or require a tap. The player reports an error only after the available path fails. Playback progress cannot be transferred reliably into an embed that does not provide a seek API.
+Solo movies use locally approved assets when available and otherwise try KissKH in the Jandi player. When a locally approved stream fails, the viewer can explicitly try the direct alternative. Solo TV episodes prefer linked media or a reviewed MovieBox mapping; viewers can select a KissKH source where available. A switch starts a new source rather than transferring a timestamp between unverified editions. The app does not automatically open an ad-bearing embed in solo playback. Source listings do not confirm that playback works.
 
 KissKH direct resolution already races a primary and backup resolver for the same provider identity. This improves resolver availability, but does not provide an independent video source when KissKH or its media host is unavailable. Subtitle lookup merges supported tracks; alternatives are labeled because their timing may differ.
 
@@ -21,3 +21,11 @@ The candidate stage is implemented behind the API environment flag `ENABLE_PLAYB
 7. Record privacy-safe resolver failure class, playback startup, buffering and success rates by provider and device, without media URLs or credentials. Use these measurements to disable unhealthy adapters and guide recovery. Bound concurrency and use caching so free-tier instances are not overwhelmed.
 
 The FMHY pages list watch-party applications and streaming sites, not a common resolver protocol. Each candidate needs separate API documentation, integration permission, browser and sync testing, and a maintenance owner before it can join this pipeline. No source can guarantee every title or uninterrupted playback.
+
+## Free-tier capacity
+
+The deployed Render API and resolver are free web services. They share the workspace's 750 free instance-hours per month and spin down after 15 minutes without inbound traffic. Two continuously active services would require about 1,440–1,488 hours in a 30–31-day month, before any other free services. See [Render free service limits](https://render.com/docs/free). Availability therefore depends on actual sleeping time and workspace usage; no concurrency or uptime guarantee follows from a successful playback test.
+
+KissKH streams travel directly from their media host to the viewer. MovieBox playback is currently relayed through the API and the web rewrite because the tested upstream rejected a direct browser-style request. A range response for MobLand S1E1 at the provider's 480p option indicated about 0.26 GiB for the full file; actual transfer varies with seeking, caching, duration, and quality. MovieBox viewing can consume the hosting providers' outbound transfer allowances and API resources. Verify the workspace's actual plan and current usage before projecting capacity; [Render's workspace plans](https://render.com/docs/new-workspace-plans) and [Vercel's limits](https://vercel.com/docs/limits) differ by plan and can change.
+
+Infinity Castle's currently resolved playlist does not grant browser cross-origin access. Its byte ranges total about 3.5 GiB for one full viewing. Do not add an unrestricted relay: it would increase bandwidth, abuse and availability risk, and would not make the free services able to guarantee broad or concurrent playback. A browser-compatible, authorized source, independently verified on target devices, is the preferred path.
