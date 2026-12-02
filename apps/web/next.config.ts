@@ -36,6 +36,9 @@ const extraMediaOrigins = (process.env.KISSKH_MEDIA_ORIGINS ?? '')
   })
   .join(' ');
 
+// This exact segment host is used by the verified Naruto KissKH stream.
+const verifiedAnimeSegmentOrigin = 'https://hls10.newvideostream6.site';
+
 const csp = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -47,8 +50,8 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https://image.tmdb.org ${publicApiOrigin}`,
   "font-src 'self' data:",
-  `media-src 'self' blob: https://bcdnxw.hakunaymatata.com ${publicApiOrigin} ${extraMediaOrigins}`,
-  `connect-src 'self' ws: wss: ${publicApiOrigin} ${wsApiOrigin} ${extraMediaOrigins}`,
+  `media-src 'self' blob: https://bcdnxw.hakunaymatata.com ${publicApiOrigin} ${verifiedAnimeSegmentOrigin} ${extraMediaOrigins}`,
+  `connect-src 'self' ws: wss: ${publicApiOrigin} ${wsApiOrigin} ${verifiedAnimeSegmentOrigin} ${extraMediaOrigins}`,
   'frame-src https://www.youtube-nocookie.com https://video.blender.org https://archive.org https://vidsrc.sh https://kisskh.megaplay.su',
   "worker-src 'self' blob:",
   "manifest-src 'self'",

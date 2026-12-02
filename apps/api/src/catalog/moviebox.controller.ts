@@ -30,9 +30,23 @@ const mobland = {
   detailPath: 'mobland-wWHa6Cu6fa5',
   language: 'en' as const,
 };
-const movieboxTitles = { '71446': original, '247718': mobland } as const;
+const movieboxTitles = {
+  '71446': original,
+  '247718': mobland,
+  '103540': {
+    subjectId: '2845168888013275776',
+    detailPath: 'percy-jackson-and-the-olympians-OxG19N1Uao3',
+    language: 'en' as const,
+  },
+  '4614': {
+    subjectId: '7016911665325588432',
+    detailPath: 'ncis-SL8z9PQwlm8',
+    language: 'en' as const,
+  },
+} as const;
+type MovieboxTitle = { subjectId: string; detailPath: string; language: 'en' | 'es' };
 const querySchema = z.object({
-  tvId: z.enum(['71446', '247718']),
+  tvId: z.enum(['71446', '247718', '103540', '4614']),
   season: z.coerce.number().int().min(1).max(100),
   episode: z.coerce.number().int().min(1).max(1000),
   numbering: z.literal('provider').optional(),
@@ -202,7 +216,7 @@ export class MovieboxService {
   private readonly detailCache = new Map<string, { expires: number; value: unknown }>();
   private readonly detailRequests = new Map<string, Promise<unknown>>();
 
-  private async detail(title: typeof original | typeof mobland = original): Promise<unknown> {
+  private async detail(title: MovieboxTitle = original): Promise<unknown> {
     const cached = this.detailCache.get(title.subjectId);
     if (cached && cached.expires > Date.now()) return structuredClone(cached.value);
     let request = this.detailRequests.get(title.subjectId);
@@ -383,7 +397,7 @@ export class MovieboxService {
         'MovieBox has marked this title as unavailable for playback.',
         'MOVIEBOX_ACCESS_REQUIRED',
       );
-    if (query.numbering || query.tvId === '247718') {
+    if (query.numbering || query.tvId !== '71446') {
       const resources = providerDetailSchema.safeParse(rawMetadata);
       if (!resources.success) throw unavailable();
       const part = resources.data.data.resource.seasons.find((part) => part.se === query.season);
@@ -440,7 +454,7 @@ export class MovieboxService {
           !s.signCookie &&
           !s.signHeaderKey &&
           Number(s.resolutions) > 0 &&
-          Number(s.resolutions) <= Math.min(480, playback.data.data.playConfig.maxResolution) &&
+          Number(s.resolutions) <= playback.data.data.playConfig.maxResolution &&
           safeMovieboxUrl(s.url, 'bcdnxw.hakunaymatata.com'),
       )
       .sort((a, b) => Number(b.resolutions) - Number(a.resolutions));

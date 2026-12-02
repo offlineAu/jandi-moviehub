@@ -83,7 +83,7 @@ export function TvPlayback({
         </>
       ) : !availability.data?.playable &&
         !availability.isError &&
-        (id === '71446' || id === '247718') ? (
+        ['71446', '247718', '103540', '4614'].includes(id) ? (
         <MovieboxPlayer id={id} season={season} episode={episode} />
       ) : !availability.data?.playable &&
         !availability.isError &&

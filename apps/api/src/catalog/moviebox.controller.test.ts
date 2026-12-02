@@ -480,3 +480,30 @@ it('resolves the verified MobLand mapping and respects episode access restrictio
     controller.playback({ tvId: '247718', season: 1, episode: 1 }),
   ).rejects.toMatchObject({ code: 'MOVIEBOX_ACCESS_REQUIRED' });
 });
+
+it('offers higher resolutions only when the provider allows and unlocks them', async () => {
+  const data = fixtures();
+  data.play.data.playConfig.maxResolution = 1080;
+  data.play.data.streams[1]!.vipLocked = false;
+  network(data);
+  const controller = new MovieboxController();
+  const result = await controller.playback({ ...query, season: 2 });
+  expect(result.sources.map((source) => source.resolution)).toEqual([1080, 480]);
+});
+
+it.each([
+  {
+    tvId: '103540' as const,
+    subjectId: '2845168888013275776',
+    path: 'percy-jackson-and-the-olympians-OxG19N1Uao3',
+  },
+  { tvId: '4614' as const, subjectId: '7016911665325588432', path: 'ncis-SL8z9PQwlm8' },
+])('resolves only the reviewed MovieBox identity for $tvId', async ({ tvId, subjectId, path }) => {
+  const data = fixtures();
+  data.detail.data.subject = { subjectId, dubs: [{ subjectId, original: true, lanCode: 'en' }] };
+  const fetchMock = network(data);
+  const result = await new MovieboxController().playback({ tvId, season: 1, episode: 1 });
+  expect(result.audioLanguage).toBe('en');
+  expect(result.sources).toHaveLength(1);
+  expect(fetchMock.mock.calls.some(([url]) => url.includes(`detailPath=${path}`))).toBe(true);
+});

@@ -98,3 +98,39 @@ it('uses the MovieBox direct stream for MobLand when no owned episode is linked'
   });
   expect(view.container.querySelector('iframe')).toBeNull();
 });
+
+it.each([
+  { id: '103540', title: 'Percy Jackson and the Olympians' },
+  { id: '4614', title: 'NCIS' },
+])('uses the reviewed MovieBox series source for $title', async ({ id, title }) => {
+  vi.mocked(apiFetch).mockImplementation(async (path) => {
+    if (path.endsWith('/availability')) return { playable: false };
+    if (path === '/room-sources/capabilities') return { kisskhDirectSync: true };
+    if (path === '/moviebox/playback')
+      return {
+        audioLanguage: 'en',
+        sources: [{ id: '360', resolution: 360, url: '/media/360' }],
+        englishVtt: null,
+      };
+    throw new Error(`Unexpected request ${path}`);
+  });
+  const view = render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TvPlayback
+        id={id}
+        season="1"
+        episode="1"
+        title="Episode 1"
+        seriesTitle={title}
+        still={null}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Original English audio/)).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledWith('/moviebox/playback', {
+    query: { tvId: id, season: '1', episode: '1' },
+  });
+  expect(view.container.querySelector('iframe')).toBeNull();
+});
