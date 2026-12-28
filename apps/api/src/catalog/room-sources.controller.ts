@@ -20,6 +20,7 @@ import { KisskhStreamService } from './kisskh-stream.service';
 import { ExternalSeriesService } from './external-series.controller';
 import { VidsrcService } from './vidsrc.service';
 import { PlaybackPipelineService } from './playback-pipeline.service';
+import { EmbedSourcesService } from './embed-sources.service';
 
 @Injectable()
 export class ExternalMediaResolver {
@@ -61,6 +62,7 @@ export class RoomSourcesController {
     private readonly kisskhStream: KisskhStreamService,
     private readonly series: ExternalSeriesService,
     private readonly pipeline: PlaybackPipelineService,
+    private readonly embedSources: EmbedSourcesService,
   ) {}
   @Public()
   @RateLimit({ name: 'room-sources:candidates', limit: 60, windowSec: 60, by: 'user' })
@@ -121,7 +123,33 @@ export class RoomSourcesController {
       kisskhDirectSync: this.kisskhStream.enabled,
       playbackPipeline: this.pipeline.enabled,
       anime: this.pipeline.animeEnabled,
+      embedSources: this.embedSources.enabled,
     };
+  }
+  @Public()
+  @RateLimit({ name: 'embed:movie', limit: 60, windowSec: 60, by: 'user' })
+  @Header('Cache-Control', 'private, max-age=300')
+  @Get('embed/movie/:id')
+  embedMovie(@Param('id', ParseUUIDPipe) id: string) {
+    return this.embedSources.movieSources(id).then((sources) => ({ sources }));
+  }
+  @Public()
+  @RateLimit({ name: 'embed:tv', limit: 60, windowSec: 60, by: 'user' })
+  @Header('Cache-Control', 'private, max-age=300')
+  @Get('embed/tv')
+  embedTv(
+    @ValidQuery(
+      z.object({
+        tmdbId: z.coerce.number().int().min(1).max(2147483647),
+        season: z.coerce.number().int().min(0).max(1000),
+        episode: z.coerce.number().int().min(1).max(10000),
+      }),
+    )
+    query: { tmdbId: number; season: number; episode: number },
+  ) {
+    return this.embedSources
+      .tvSources(query.tmdbId, query.season, query.episode)
+      .then((sources) => ({ sources }));
   }
   @AllowGuest()
   @RateLimit({ name: 'room-sources:warm', limit: 10, windowSec: 60, by: 'user' })

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { Logo } from '@/components/layout/logo';
 import { VideoPlayer, type VideoPlayerHandle } from '@/components/player';
+import { EmbedPlayer } from '@/components/player/embed-player';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -18,7 +19,7 @@ import { saveProgress, useLibraryStatus } from '@/lib/queries/library';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries/keys';
 import { cn, formatRuntime } from '@/lib/utils';
-import { useRoomSourceCapabilities } from '@/lib/queries/room-sources';
+import { useRoomSourceCapabilities, useEmbedMovieSources } from '@/lib/queries/room-sources';
 import { rememberPlaybackOutcome } from '@/lib/playback-evidence';
 import type { PlaybackSource } from '@/lib/types';
 
@@ -87,6 +88,14 @@ function useProgressSaver(
   return onTimeUpdate;
 }
 
+/**
+ * Playback stage the viewer is currently on.
+ *
+ * The cascade: local → kisskh-direct → embed sources.
+ * Each stage advances automatically on failure, or the viewer can jump manually.
+ */
+type PlaybackStage = 'local' | 'kisskh' | 'embed';
+
 function Watch({ id }: { id: string }) {
   const router = useRouter();
   const me = useMe();
@@ -94,40 +103,72 @@ function Watch({ id }: { id: string }) {
   const movie = useMovie(id);
   const playback = usePlayback(id);
   const capabilities = useRoomSourceCapabilities();
-  const [directFailed, setDirectFailed] = React.useState(false);
+
+  // --- Stage tracking ---
+  const [stage, setStage] = React.useState<PlaybackStage>('local');
   const [localFailed, setLocalFailed] = React.useState(false);
-  const [useAlternate, setUseAlternate] = React.useState(false);
+  const [directFailed, setDirectFailed] = React.useState(false);
+
+  // Reset everything when the movie id changes.
   React.useEffect(() => {
-    setDirectFailed(false);
+    setStage('local');
     setLocalFailed(false);
-    setUseAlternate(false);
+    setDirectFailed(false);
   }, [id]);
+
+  // Auto-advance from local to kisskh/embed when local is not playable.
+  const localNotPlayable =
+    playback.isError && isApiError(playback.error) && playback.error.code === 'NOT_PLAYABLE';
+  const localDone = !playback.isLoading && (localNotPlayable || playback.error);
+
+  React.useEffect(() => {
+    if (stage !== 'local') return;
+    if (!localDone) return;
+    if (localNotPlayable) {
+      // Skip to kisskh if enabled, otherwise straight to embeds.
+      if (capabilities.data?.kisskhDirectSync) setStage('kisskh');
+      else if (capabilities.data?.embedSources) setStage('embed');
+    }
+  }, [stage, localDone, localNotPlayable, capabilities.data]);
+
+  // --- KissKH direct query ---
   const direct = useQuery({
     queryKey: ['kisskh-solo-movie', id],
     queryFn: () =>
       apiFetch<{ sources: PlaybackSource[] }>(
         `/room-sources/kisskh/movie/${encodeURIComponent(id)}`,
       ),
-    enabled:
-      !!capabilities.data?.kisskhDirectSync &&
-      !capabilities.isLoading &&
-      (useAlternate ||
-        (playback.isError && isApiError(playback.error) && playback.error.code === 'NOT_PLAYABLE')),
+    enabled: stage === 'kisskh' && !!capabilities.data?.kisskhDirectSync,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+
+  // Auto-advance from kisskh to embed when kisskh fails.
+  React.useEffect(() => {
+    if (stage !== 'kisskh') return;
+    if (direct.isError || directFailed) {
+      if (capabilities.data?.embedSources) setStage('embed');
+    }
+  }, [stage, direct.isError, directFailed, capabilities.data]);
+
+  // --- Embed sources query ---
+  const embed = useEmbedMovieSources(id, stage === 'embed' && !!capabilities.data?.embedSources);
+
+  // --- Progress & library ---
   const status = useLibraryStatus(id, account);
   const navigation = useSeriesNavigation(id);
   const playerRef = React.useRef<VideoPlayerHandle>(null);
   const [theater, setTheater] = React.useState(false);
-  const sources = useAlternate
-    ? direct.data?.sources
-    : (playback.data?.sources ?? direct.data?.sources);
+
+  const nativeSources =
+    stage === 'kisskh' ? direct.data?.sources : (playback.data?.sources ?? undefined);
   const previousEpisode = navigation.data?.navigation?.previous;
   const nextEpisode = navigation.data?.navigation?.next;
-  const ready = account && !!sources?.length && !status.isLoading;
+  const ready = account && !!nativeSources?.length && !status.isLoading;
   const onTimeUpdate = useProgressSaver(id, playerRef, ready);
+
+  // --- Playback telemetry ---
   const reported = React.useRef(new Set<string>());
   const startupAt = React.useRef(0);
   const bufferingAt = React.useRef(0);
@@ -194,7 +235,6 @@ function Watch({ id }: { id: string }) {
     },
     [onTimeUpdate, reportPlayback, capabilities.data?.playbackPipeline, id],
   );
-
   const onDirectBuffering = React.useCallback(
     (buffering: boolean) => {
       if (buffering) bufferingAt.current = Date.now();
@@ -206,18 +246,12 @@ function Watch({ id }: { id: string }) {
     [reportPlayback],
   );
 
-  const progress = account ? status.data?.progress : undefined;
-  const startAt =
-    progress && !progress.completed && progress.positionSec >= 5 ? progress.positionSec : 0;
-  const title = movie.data?.title ?? 'Movie';
-
+  // KissKH 25-second stall detector.
   React.useEffect(() => {
-    if (!direct.data?.sources.length || directFailed || !capabilities.data?.playbackPipeline)
-      return;
+    if (stage !== 'kisskh' || !direct.data?.sources.length || directFailed) return;
     startupAt.current = Date.now();
     const timer = window.setTimeout(() => {
       const video = playerRef.current?.video;
-      // A paused player may be waiting for the viewer's autoplay gesture.
       if (
         video &&
         !video.paused &&
@@ -230,84 +264,29 @@ function Watch({ id }: { id: string }) {
       }
     }, 25000);
     return () => window.clearTimeout(timer);
-  }, [direct.data, directFailed, capabilities.data?.playbackPipeline, reportPlayback, id]);
+  }, [stage, direct.data, directFailed, reportPlayback, id]);
+
+  const progress = account ? status.data?.progress : undefined;
+  const startAt =
+    progress && !progress.completed && progress.positionSec >= 5 ? progress.positionSec : 0;
+  const title = movie.data?.title ?? 'Movie';
 
   React.useEffect(() => {
     if (movie.data) document.title = `Watching ${movie.data.title} · Jandi MovieHub`;
   }, [movie.data]);
 
-  let stage: React.ReactNode;
-  if (playback.isLoading || me.isLoading || (account && status.isLoading)) {
-    stage = <Skeleton className="aspect-video w-full rounded-2xl" />;
-  } else if ((playback.isError || useAlternate) && (capabilities.isLoading || direct.isFetching)) {
-    stage = <Skeleton className="aspect-video w-full rounded-2xl" />;
-  } else if ((playback.isError || useAlternate) && direct.data?.sources.length) {
-    stage = (
+  // ─── Render stages ────────────────────────────────────────────────
+  let playerArea: React.ReactNode;
+
+  if (playback.isLoading || me.isLoading || (account && status.isLoading) || capabilities.isLoading) {
+    // Initial loading.
+    playerArea = <Skeleton className="aspect-video w-full rounded-2xl" />;
+  } else if (stage === 'local' && !playback.isError && playback.data?.sources?.length) {
+    // ── Stage 1: Local (Jandi-owned) playback ──
+    playerArea = (
       <VideoPlayer
         ref={playerRef}
-        sources={direct.data.sources}
-        title={title}
-        mode="solo"
-        startAtSec={useAlternate ? 0 : startAt}
-        autoPlay
-        onTimeUpdate={onDirectTimeUpdate}
-        onBufferingChange={onDirectBuffering}
-        onPlaybackErrorChange={onDirectError}
-        onRetrySource={() => void direct.refetch()}
-      />
-    );
-  } else if (useAlternate) {
-    stage = (
-      <EmptyState
-        icon={Ban}
-        className="aspect-video"
-        title="No alternative direct stream available"
-        description="Try the previous source or check back later."
-        action={
-          <Button
-            variant="secondary"
-            onClick={() => void direct.refetch()}
-            disabled={direct.isFetching}
-          >
-            Try again
-          </Button>
-        }
-      />
-    );
-  } else if (playback.isError) {
-    const notPlayable =
-      isApiError(playback.error) &&
-      (playback.error.code === 'NOT_PLAYABLE' || playback.error.status === 404);
-    stage = notPlayable ? (
-      <EmptyState
-        icon={Ban}
-        className="aspect-video"
-        title="No direct stream available"
-        description="This title is not currently available in the Jandi player. Please try again later."
-        action={
-          <Button
-            variant="secondary"
-            onClick={() => void direct.refetch()}
-            disabled={!capabilities.data?.kisskhDirectSync}
-          >
-            Try again
-          </Button>
-        }
-      />
-    ) : (
-      <ErrorState
-        className="aspect-video"
-        title="The stream didn’t load"
-        error={playback.error}
-        onRetry={() => void playback.refetch()}
-        retrying={playback.isFetching}
-      />
-    );
-  } else if (sources?.length) {
-    stage = (
-      <VideoPlayer
-        ref={playerRef}
-        sources={sources}
+        sources={playback.data.sources}
         title={title}
         mode="solo"
         startAtSec={startAt}
@@ -327,18 +306,101 @@ function Watch({ id }: { id: string }) {
         className={theater ? 'rounded-none sm:rounded-none' : undefined}
       />
     );
+  } else if (stage === 'kisskh' && direct.isFetching) {
+    // ── Stage 2 loading ──
+    playerArea = <Skeleton className="aspect-video w-full rounded-2xl" />;
+  } else if (stage === 'kisskh' && direct.data?.sources.length && !directFailed) {
+    // ── Stage 2: KissKH direct (native HLS/MP4) ──
+    playerArea = (
+      <VideoPlayer
+        ref={playerRef}
+        sources={direct.data.sources}
+        title={title}
+        mode="solo"
+        startAtSec={startAt}
+        autoPlay
+        onTimeUpdate={onDirectTimeUpdate}
+        onBufferingChange={onDirectBuffering}
+        onPlaybackErrorChange={onDirectError}
+        onRetrySource={() => void direct.refetch()}
+        theater={theater}
+        onTheaterChange={setTheater}
+        className={theater ? 'rounded-none sm:rounded-none' : undefined}
+      />
+    );
+  } else if (stage === 'embed' && embed.isLoading) {
+    // ── Stage 3 loading ──
+    playerArea = <Skeleton className="aspect-video w-full rounded-2xl" />;
+  } else if (stage === 'embed' && embed.data?.sources?.length) {
+    // ── Stage 3: Embed sources (iframe) ──
+    playerArea = (
+      <EmbedPlayer
+        sources={embed.data.sources}
+        title={title}
+        theater={theater}
+        onTheaterChange={setTheater}
+      />
+    );
+  } else if (
+    stage === 'local' &&
+    playback.isError &&
+    !isApiError(playback.error)
+  ) {
+    // Non-playability error (network etc).
+    playerArea = (
+      <ErrorState
+        className="aspect-video"
+        title="The stream didn't load"
+        error={playback.error}
+        onRetry={() => void playback.refetch()}
+        retrying={playback.isFetching}
+      />
+    );
   } else {
-    stage = (
+    // ── All stages exhausted ──
+    playerArea = (
       <EmptyState
         icon={Ban}
         className="aspect-video"
-        title="No playable sources"
-        description="This title has no streams right now."
+        title="No playback source found"
+        description="This title has no playable sources right now. We tried all available providers."
+        action={
+          <div className="flex flex-wrap justify-center gap-3">
+            {capabilities.data?.kisskhDirectSync && stage !== 'kisskh' && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setDirectFailed(false);
+                  setStage('kisskh');
+                }}
+              >
+                Retry direct stream
+              </Button>
+            )}
+            {capabilities.data?.embedSources && stage !== 'embed' && (
+              <Button
+                variant="secondary"
+                onClick={() => setStage('embed')}
+              >
+                Try embed sources
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => void playback.refetch()}>
+              Retry
+            </Button>
+          </div>
+        }
       />
     );
   }
 
-  const license = sources?.[0]?.license;
+  // Source toggle button (shown when local stream fails and alternatives exist).
+  const showSourceToggle =
+    stage === 'local' &&
+    localFailed &&
+    (capabilities.data?.kisskhDirectSync || capabilities.data?.embedSources);
+
+  const license = nativeSources?.[0]?.license;
   const m = movie.data;
 
   return (
@@ -349,26 +411,65 @@ function Watch({ id }: { id: string }) {
           theater ? 'max-w-none' : 'max-w-6xl px-0 sm:px-6',
         )}
       >
-        {stage}
-        {capabilities.data?.kisskhDirectSync &&
-          !playback.isError &&
-          (localFailed || useAlternate) && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 px-4 sm:px-0">
+        {playerArea}
+
+        {/* Source switch controls */}
+        {showSourceToggle && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 px-4 sm:px-0">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (capabilities.data?.kisskhDirectSync) setStage('kisskh');
+                else if (capabilities.data?.embedSources) setStage('embed');
+              }}
+            >
+              Try another source
+            </Button>
+            <span className="text-sm text-muted">
+              The alternative may be a different edition and starts from the beginning.
+            </span>
+          </div>
+        )}
+
+        {/* Stage indicator when using non-local sources */}
+        {stage !== 'local' && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 px-4 sm:px-0">
+            <span className="text-xs font-medium text-muted">
+              Source: {stage === 'kisskh' ? 'KissKH Direct' : 'Embed Player'}
+            </span>
+            {stage === 'embed' && capabilities.data?.kisskhDirectSync && (
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
                 onClick={() => {
-                  setUseAlternate((value) => !value);
                   setDirectFailed(false);
+                  setStage('kisskh');
                 }}
               >
-                {useAlternate ? 'Return to previous source' : 'Try another source'}
+                Try direct stream
               </Button>
-              <span className="text-sm text-muted">
-                The alternative may be a different edition and starts from the beginning.
-              </span>
-            </div>
-          )}
+            )}
+            {stage === 'kisskh' && capabilities.data?.embedSources && (
+              <Button variant="ghost" size="sm" onClick={() => setStage('embed')}>
+                Try embed sources
+              </Button>
+            )}
+            {playback.data?.sources?.length ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setLocalFailed(false);
+                  setStage('local');
+                }}
+              >
+                Return to Jandi player
+              </Button>
+            ) : null}
+          </div>
+        )}
       </div>
+
       <div className="mx-auto mt-6 w-full max-w-6xl px-4 sm:px-6">
         {m ? (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -384,7 +485,7 @@ function Watch({ id }: { id: string }) {
                 ))}
                 {m.isDemo ? <Badge variant="demo">Demo</Badge> : null}
               </p>
-              {startAt > 0 ? (
+              {stage === 'local' && startAt > 0 ? (
                 <p className="mt-2 text-sm text-foreground/80">Resuming where you left off.</p>
               ) : null}
             </div>

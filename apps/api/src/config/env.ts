@@ -89,6 +89,8 @@ export const envSchema = z
     ENABLE_PLAYBACK_PIPELINE: bool(false),
     ENABLE_ANIME: bool(false),
     ANIME_ADAPTERS_JSON: z.string().default('[]'),
+    ENABLE_EMBED_SOURCES: bool(true),
+    EMBED_SOURCES_JSON: optionalString,
     ENABLE_VIDSRC_ROOM_SYNC: bool(false),
     ENABLE_KISSKH_DIRECT_SYNC: bool(false),
     KISSKH_STREAM_RESOLVER_URL: optionalString,

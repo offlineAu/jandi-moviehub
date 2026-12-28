@@ -53,7 +53,7 @@ const csp = [
   "font-src 'self' data:",
   `media-src 'self' blob: https://bcdnxw.hakunaymatata.com ${publicApiOrigin} ${verifiedAnimeSegmentOrigins} ${extraMediaOrigins}`,
   `connect-src 'self' ws: wss: ${publicApiOrigin} ${wsApiOrigin} ${verifiedAnimeSegmentOrigins} ${extraMediaOrigins}`,
-  'frame-src https://www.youtube-nocookie.com https://video.blender.org https://archive.org https://vidsrc.sh https://kisskh.megaplay.su',
+  'frame-src https://www.youtube-nocookie.com https://video.blender.org https://archive.org https://vidsrc.sh https://kisskh.megaplay.su https://embed.su https://vidsrc.xyz https://autoembed.cc https://multiembed.mov',
   "worker-src 'self' blob:",
   "manifest-src 'self'",
 ].join('; ');

@@ -27,6 +27,7 @@ import { SavedTvController } from './saved-tv.controller';
 import { RecentTvController } from './recent-tv.controller';
 import { TvPlaybackController } from './tv-playback.controller';
 import { BlenderFilmsController } from './blender-films.controller';
+import { EmbedSourcesService } from './embed-sources.service';
 import { ExternalSeriesController, ExternalSeriesService } from './external-series.controller';
 
 @Module({
@@ -50,6 +51,7 @@ import { ExternalSeriesController, ExternalSeriesService } from './external-seri
     VidsrcService,
     PlaybackPipelineService,
     KisskhStreamService,
+    EmbedSourcesService,
     ExternalMediaResolver,
     ExternalSeriesService,
     MovieboxService,
@@ -127,6 +129,7 @@ import { ExternalSeriesController, ExternalSeriesService } from './external-seri
     AnimeService,
     VidsrcService,
     KisskhStreamService,
+    EmbedSourcesService,
     ExternalMediaResolver,
     ExternalSeriesService,
     MovieboxService,
