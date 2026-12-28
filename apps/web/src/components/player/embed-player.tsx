@@ -40,9 +40,12 @@ export function EmbedPlayer({
   theater,
   onTheaterChange,
 }: EmbedPlayerProps) {
-  // Filter out confirmed-unavailable providers (the API already does this, but be safe).
+  // Filter out confirmed-unavailable, sort confirmed-available first.
   const sources = React.useMemo(
-    () => rawSources.filter((s) => s.available !== false),
+    () =>
+      rawSources
+        .filter((s) => s.available !== false)
+        .sort((a, b) => (b.available === true ? 1 : 0) - (a.available === true ? 1 : 0)),
     [rawSources],
   );
 
@@ -50,6 +53,7 @@ export function EmbedPlayer({
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
   const [fullscreen, setFullscreen] = React.useState(false);
+  const failedSet = React.useRef(new Set<number>());
   const containerRef = React.useRef<HTMLDivElement>(null);
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
 
@@ -65,6 +69,21 @@ export function EmbedPlayer({
   const nextSource = React.useCallback(() => {
     if (hasNext) setIndex((i) => i + 1);
   }, [hasNext]);
+
+  // Auto-advance: if still loading after 12s, mark failed and try next source.
+  React.useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => {
+      failedSet.current.add(index);
+      if (hasNext) {
+        setIndex((i) => i + 1);
+      } else {
+        setLoading(false);
+        setError(true);
+      }
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [loading, index, hasNext]);
 
   const retry = React.useCallback(() => {
     setLoading(true);
@@ -168,12 +187,16 @@ export function EmbedPlayer({
           className="size-full border-0"
           allowFullScreen
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
           referrerPolicy="no-referrer"
           onLoad={() => setLoading(false)}
           onError={() => {
-            setLoading(false);
-            setError(true);
+            failedSet.current.add(index);
+            if (hasNext) {
+              setIndex((i) => i + 1);
+            } else {
+              setLoading(false);
+              setError(true);
+            }
           }}
         />
       </div>
