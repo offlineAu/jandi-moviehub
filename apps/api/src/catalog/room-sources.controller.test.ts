@@ -32,6 +32,7 @@ function setup() {
       {} as never,
       {} as never,
       { enabled: false } as never,
+      { enabled: false } as never,
     ),
   };
 }
@@ -109,6 +110,7 @@ it('validates a selected provider episode before resolving a direct stream', asy
     kisskh as never,
     series as never,
     {} as never,
+    { enabled: false } as never,
     { enabled: false } as never,
   );
   const query = { seriesId: 13801, episodeId: 225183, episode: 1 };

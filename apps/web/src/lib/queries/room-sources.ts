@@ -8,6 +8,7 @@ export type RoomSourceCapabilities = {
   playbackPipeline?: boolean;
   anime?: boolean;
   embedSources?: boolean;
+  streamResolver?: boolean;
 };
 
 export function useRoomSourceCapabilities() {
@@ -38,6 +39,19 @@ export function useEmbedMovieSources(movieId: string, enabled: boolean) {
     staleTime: 300_000,
   });
 }
+export function useResolvedMovieSources(movieId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['resolved-movie-sources', movieId],
+    queryFn: () =>
+      apiFetch<{ sources: import('@/lib/types').PlaybackSource[] }>(
+        `/room-sources/resolve/movie/${encodeURIComponent(movieId)}`,
+      ),
+    enabled,
+    retry: false,
+    staleTime: 120_000,
+  });
+}
+
 export function useRoomSourceCheck(
   query:
     | { movieId: string; provider?: 'vidsrc' | 'kisskh-direct' }

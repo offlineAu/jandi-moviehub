@@ -42,9 +42,13 @@ vi.mock('@/lib/queries/library', () => ({
 }));
 vi.mock('@/lib/queries/room-sources', () => ({
   useRoomSourceCapabilities: () => ({
-    data: { kisskhDirectSync: true, playbackPipeline: false, embedSources: true },
+    data: { kisskhDirectSync: true, playbackPipeline: false, embedSources: true, streamResolver: true },
     isLoading: false,
   }),
+  useResolvedMovieSources: (_id: string, enabled: boolean) =>
+    enabled
+      ? { data: { sources: [] }, isLoading: false, isError: false, isFetched: true }
+      : { data: undefined, isLoading: false, isError: false, isFetched: false },
   useEmbedMovieSources: (_id: string, enabled: boolean) =>
     enabled
       ? {

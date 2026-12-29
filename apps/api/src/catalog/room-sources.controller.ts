@@ -21,6 +21,7 @@ import { ExternalSeriesService } from './external-series.controller';
 import { VidsrcService } from './vidsrc.service';
 import { PlaybackPipelineService } from './playback-pipeline.service';
 import { EmbedSourcesService } from './embed-sources.service';
+import { StreamResolverService } from './stream-resolver.service';
 
 @Injectable()
 export class ExternalMediaResolver {
@@ -63,6 +64,7 @@ export class RoomSourcesController {
     private readonly series: ExternalSeriesService,
     private readonly pipeline: PlaybackPipelineService,
     private readonly embedSources: EmbedSourcesService,
+    private readonly streamResolver: StreamResolverService,
   ) {}
   @Public()
   @RateLimit({ name: 'room-sources:candidates', limit: 60, windowSec: 60, by: 'user' })
@@ -124,6 +126,7 @@ export class RoomSourcesController {
       playbackPipeline: this.pipeline.enabled,
       anime: this.pipeline.animeEnabled,
       embedSources: this.embedSources.enabled,
+      streamResolver: this.streamResolver.enabled,
     };
   }
   @Public()
@@ -150,6 +153,57 @@ export class RoomSourcesController {
     return this.embedSources
       .tvSources(query.tmdbId, query.season, query.episode)
       .then((sources) => ({ sources }));
+  }
+  @Public()
+  @RateLimit({ name: 'resolve:movie', limit: 20, windowSec: 60, by: 'user' })
+  @Header('Cache-Control', 'private, max-age=120')
+  @Get('resolve/movie/:id')
+  async resolveMovie(@Param('id', ParseUUIDPipe) id: string) {
+    const streams = await this.streamResolver.resolveMovie(id);
+    return {
+      sources: streams.map((s) => ({
+        assetId: `resolved:${s.provider}:movie:${id}`,
+        label: s.label,
+        format: s.format,
+        mimeType: s.mimeType,
+        durationSec: 0,
+        url: s.url,
+        captions: [],
+        license: null,
+      })),
+    };
+  }
+  @Public()
+  @RateLimit({ name: 'resolve:tv', limit: 20, windowSec: 60, by: 'user' })
+  @Header('Cache-Control', 'private, max-age=120')
+  @Get('resolve/tv')
+  async resolveTv(
+    @ValidQuery(
+      z.object({
+        tmdbId: z.coerce.number().int().min(1).max(2147483647),
+        season: z.coerce.number().int().min(0).max(1000),
+        episode: z.coerce.number().int().min(1).max(10000),
+      }),
+    )
+    query: { tmdbId: number; season: number; episode: number },
+  ) {
+    const streams = await this.streamResolver.resolveTv(
+      query.tmdbId,
+      query.season,
+      query.episode,
+    );
+    return {
+      sources: streams.map((s) => ({
+        assetId: `resolved:${s.provider}:tv:${query.tmdbId}:${query.season}:${query.episode}`,
+        label: s.label,
+        format: s.format,
+        mimeType: s.mimeType,
+        durationSec: 0,
+        url: s.url,
+        captions: [],
+        license: null,
+      })),
+    };
   }
   @AllowGuest()
   @RateLimit({ name: 'room-sources:warm', limit: 10, windowSec: 60, by: 'user' })

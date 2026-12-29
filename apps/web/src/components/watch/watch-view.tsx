@@ -19,7 +19,11 @@ import { saveProgress, useLibraryStatus } from '@/lib/queries/library';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries/keys';
 import { cn, formatRuntime } from '@/lib/utils';
-import { useRoomSourceCapabilities, useEmbedMovieSources } from '@/lib/queries/room-sources';
+import {
+  useRoomSourceCapabilities,
+  useEmbedMovieSources,
+  useResolvedMovieSources,
+} from '@/lib/queries/room-sources';
 import { rememberPlaybackOutcome } from '@/lib/playback-evidence';
 import type { PlaybackSource } from '@/lib/types';
 
@@ -94,7 +98,7 @@ function useProgressSaver(
  * The cascade: local → kisskh-direct → embed sources.
  * Each stage advances automatically on failure, or the viewer can jump manually.
  */
-type PlaybackStage = 'local' | 'kisskh' | 'embed';
+type PlaybackStage = 'local' | 'kisskh' | 'resolved' | 'embed';
 
 function Watch({ id }: { id: string }) {
   const router = useRouter();
@@ -125,8 +129,8 @@ function Watch({ id }: { id: string }) {
     if (stage !== 'local') return;
     if (!localDone) return;
     if (localNotPlayable) {
-      // Skip to kisskh if enabled, otherwise straight to embeds.
       if (capabilities.data?.kisskhDirectSync) setStage('kisskh');
+      else if (capabilities.data?.streamResolver) setStage('resolved');
       else if (capabilities.data?.embedSources) setStage('embed');
     }
   }, [stage, localDone, localNotPlayable, capabilities.data]);
@@ -144,15 +148,30 @@ function Watch({ id }: { id: string }) {
     refetchOnWindowFocus: false,
   });
 
-  // Auto-advance from kisskh to embed when kisskh fails.
+  // Auto-advance from kisskh to resolved/embed when kisskh fails.
   React.useEffect(() => {
     if (stage !== 'kisskh') return;
     if (direct.isError || directFailed) {
-      if (capabilities.data?.embedSources) setStage('embed');
+      if (capabilities.data?.streamResolver) setStage('resolved');
+      else if (capabilities.data?.embedSources) setStage('embed');
     }
   }, [stage, direct.isError, directFailed, capabilities.data]);
 
-  // --- Embed sources query ---
+  // --- Resolved streams query (native player from embed providers) ---
+  const resolved = useResolvedMovieSources(
+    id,
+    stage === 'resolved' && !!capabilities.data?.streamResolver,
+  );
+
+  // Auto-advance from resolved to embed if no streams resolved.
+  React.useEffect(() => {
+    if (stage !== 'resolved') return;
+    if (resolved.isError || (resolved.isFetched && !resolved.data?.sources?.length)) {
+      if (capabilities.data?.embedSources) setStage('embed');
+    }
+  }, [stage, resolved.isError, resolved.isFetched, resolved.data, capabilities.data]);
+
+  // --- Embed sources query (iframe fallback) ---
   const embed = useEmbedMovieSources(id, stage === 'embed' && !!capabilities.data?.embedSources);
 
   // --- Progress & library ---
@@ -162,7 +181,11 @@ function Watch({ id }: { id: string }) {
   const [theater, setTheater] = React.useState(false);
 
   const nativeSources =
-    stage === 'kisskh' ? direct.data?.sources : (playback.data?.sources ?? undefined);
+    stage === 'resolved'
+      ? resolved.data?.sources
+      : stage === 'kisskh'
+        ? direct.data?.sources
+        : (playback.data?.sources ?? undefined);
   const previousEpisode = navigation.data?.navigation?.previous;
   const nextEpisode = navigation.data?.navigation?.next;
   const ready = account && !!nativeSources?.length && !status.isLoading;
@@ -328,11 +351,33 @@ function Watch({ id }: { id: string }) {
         className={theater ? 'rounded-none sm:rounded-none' : undefined}
       />
     );
+  } else if (stage === 'resolved' && resolved.isLoading) {
+    // ── Stage 3 loading (resolved streams) ──
+    playerArea = <Skeleton className="aspect-video w-full rounded-2xl" />;
+  } else if (stage === 'resolved' && resolved.data?.sources?.length) {
+    // ── Stage 3: Resolved streams (native Jandi player) ──
+    playerArea = (
+      <VideoPlayer
+        ref={playerRef}
+        sources={resolved.data.sources}
+        title={title}
+        mode="solo"
+        startAtSec={startAt}
+        autoPlay
+        onTimeUpdate={onTimeUpdate}
+        onPlaybackErrorChange={(failed) => {
+          if (failed && capabilities.data?.embedSources) setStage('embed');
+        }}
+        theater={theater}
+        onTheaterChange={setTheater}
+        className={theater ? 'rounded-none sm:rounded-none' : undefined}
+      />
+    );
   } else if (stage === 'embed' && embed.isLoading) {
-    // ── Stage 3 loading ──
+    // ── Stage 4 loading (iframe fallback) ──
     playerArea = <Skeleton className="aspect-video w-full rounded-2xl" />;
   } else if (stage === 'embed' && embed.data?.sources?.length) {
-    // ── Stage 3: Embed sources (iframe) ──
+    // ── Stage 4: Embed sources (iframe fallback) ──
     playerArea = (
       <EmbedPlayer
         sources={embed.data.sources}
@@ -377,6 +422,14 @@ function Watch({ id }: { id: string }) {
                 Retry direct stream
               </Button>
             )}
+            {capabilities.data?.streamResolver && stage !== 'resolved' && (
+              <Button
+                variant="secondary"
+                onClick={() => setStage('resolved')}
+              >
+                Try resolved streams
+              </Button>
+            )}
             {capabilities.data?.embedSources && stage !== 'embed' && (
               <Button
                 variant="secondary"
@@ -398,7 +451,9 @@ function Watch({ id }: { id: string }) {
   const showSourceToggle =
     stage === 'local' &&
     localFailed &&
-    (capabilities.data?.kisskhDirectSync || capabilities.data?.embedSources);
+    (capabilities.data?.kisskhDirectSync ||
+      capabilities.data?.streamResolver ||
+      capabilities.data?.embedSources);
 
   const license = nativeSources?.[0]?.license;
   const m = movie.data;
@@ -420,6 +475,7 @@ function Watch({ id }: { id: string }) {
               variant="secondary"
               onClick={() => {
                 if (capabilities.data?.kisskhDirectSync) setStage('kisskh');
+                else if (capabilities.data?.streamResolver) setStage('resolved');
                 else if (capabilities.data?.embedSources) setStage('embed');
               }}
             >
@@ -435,9 +491,14 @@ function Watch({ id }: { id: string }) {
         {stage !== 'local' && (
           <div className="mt-3 flex flex-wrap items-center gap-3 px-4 sm:px-0">
             <span className="text-xs font-medium text-muted">
-              Source: {stage === 'kisskh' ? 'KissKH Direct' : 'Embed Player'}
+              Source:{' '}
+              {stage === 'kisskh'
+                ? 'KissKH Direct'
+                : stage === 'resolved'
+                  ? 'Resolved Stream'
+                  : 'Embed Player'}
             </span>
-            {stage === 'embed' && capabilities.data?.kisskhDirectSync && (
+            {stage !== 'kisskh' && capabilities.data?.kisskhDirectSync && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -449,7 +510,12 @@ function Watch({ id }: { id: string }) {
                 Try direct stream
               </Button>
             )}
-            {stage === 'kisskh' && capabilities.data?.embedSources && (
+            {stage !== 'resolved' && capabilities.data?.streamResolver && (
+              <Button variant="ghost" size="sm" onClick={() => setStage('resolved')}>
+                Try resolved streams
+              </Button>
+            )}
+            {stage !== 'embed' && capabilities.data?.embedSources && (
               <Button variant="ghost" size="sm" onClick={() => setStage('embed')}>
                 Try embed sources
               </Button>
